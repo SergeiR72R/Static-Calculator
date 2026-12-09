@@ -1634,12 +1634,12 @@
       "ballastMode": {
         "what": "Whether the weight of the ballast is given or the program finds the least weight needed, G min.",
         "why": "Ballast keeps a free-standing scaffold from overturning and its bases from lifting when it cannot be tied.",
-        "effect": "“Calculate G min”: the program repeats the analysis with different weights (doubling, then halving, step 10 kg) and finds the least weight with no base in tension and a stable section. The result is shown with this weight. “Given weight”: the analysis with the weight entered."
+        "effect": "“Calculate G min”: the program repeats the analysis with different weights (doubling, then halving, step 10 kg) and finds the least weight with which the scaffold does not overturn — no base has to hold it down in tension. The combinations SA decide: holding weights (and the ballast) γ = 0.9, the loads where they overturn γ = 1.5, with the notional horizontal load and the sway. The result is shown with this weight. Ballast does not cure a loss of stability of a frame without diagonals — that needs diagonals or anchors."
       },
       "ballastKg": {
         "what": "Weight of the ballast on this section (frame), kg.",
         "why": "Ballast on the decks between frames is shared by them; enter the part on this frame.",
-        "effect": "Permanent load G: γ = 1.5 in the working combinations (loads the ledger), γ = 0.9 in the stability combinations S (holds down). Put on the ledger as two equal forces at the quarter points of the ballast."
+        "effect": "Permanent load G: γ = 1.5 in the working combinations A (loads the ledger), γ = 0.9 in the stability combinations SA and S (holds down). Put on the ledger as two equal forces at the quarter points of the ballast."
       },
       "ballastW": {
         "what": "Length of the ballast along the ledger or bracket.",
@@ -1791,7 +1791,7 @@
     "classShort": "LC {n}",
     "unstable": "The section loses its stability (sway): add diagonals or anchors",
     "classNew": "Load class of new decks",
-    "comboLegend": "A — in service: outdoors with the working wind 0.2 kN/m², indoors with the notional horizontal load. A0 — in service outdoors on a day without wind (notional horizontal load instead of the wind). R — out of service with the maximum wind, S — stability (permanent loads γ = 0.9). ±x — direction of the wind and the sway.",
+    "comboLegend": "A — in service: outdoors with the working wind 0.2 kN/m², indoors with the notional horizontal load. A0 — in service outdoors on a day without wind (notional horizontal load instead of the wind). R — out of service with the maximum wind, S — stability (permanent loads γ = 0.9). SA — stability in service (overturning): weights where they hold down γ = 0.9, weights and service loads where they overturn γ = 1.5 (SA0 — on a day without wind); in brackets the decks loaded in full. ±x — direction of the wind and the sway.",
     "ledgerFree": "Ledger off rosettes",
     "ledgerFreeHint": "The ledger goes between two standards its length apart at any height; where a standard has no rosette a clamp rosette UEV 180° is set.",
     "why": {

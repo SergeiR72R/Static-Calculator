@@ -404,7 +404,7 @@ export default function DesignerApp() {
     try {
       const s = d.settings;
       // (the loads of the decks and the wind on the field width come with the section: designDoc)
-      const opt = { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? WORK_WIND : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dhbLoad: 0, dirs: ['x' as const], diagrams: true, calm: true };
+      const opt = { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? WORK_WIND : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dhbLoad: 0, dirs: ['x' as const], diagrams: true, calm: true, gFavW: true };
       const solve = async (kg: number | undefined, label: (pr: { done: number; total: number }) => string) => {
         const { doc, loads, fixings, hanging } = designDoc(d, kg);
         const st = analyzeScaffold(doc, { tol: 0.02 });

@@ -105,6 +105,11 @@ export interface DeckShare {
 
 export interface ScaffoldModel {
   frame: FrameModel3;
+  /**
+   * a plane frame (section of the designer) held out of its plane at every node: the standards are
+   * checked for buckling out of the plane between the levels of their ledgers on their own
+   */
+  plane?: boolean;
   /** a suspended scaffold (supports set by hand only): the joints of the standards are secured (bolted,
    * they carry tension) */
   suspended?: boolean;
@@ -200,8 +205,8 @@ function standardVariant(w: WorldPart, rosette6 = false): Variant {
 function ledgerType(w: WorldPart): { head: LedgerHead; sec: keyof typeof LEDGERS } {
   const t = `${w.part.name} ${w.part.desc}`;
   // UH-2: wall 2.0 mm (approval tables 1 / 2, detail p. 16; the weights of the parts list agree) but for
-  // UH-2 100 / 125 / 133 and the reinforced UHV-2 (2.4 mm, S460)
-  if (/UHV-2/i.test(t)) return { head: 'PLUS', sec: 'r24' };
+  // UH-2 100 / 125 / 133 (2.4 mm, S460); the reinforced UHV-2: a lattice with that top chord
+  if (/UHV-2/i.test(t)) return { head: 'PLUS', sec: 'uhv2' };
   if (/UH[A]?-2/i.test(t)) {
     const n = Number(/UH[A]?-2\s*(\d{2,3})/i.exec(t)?.[1]);
     return { head: 'PLUS', sec: n === 100 || n === 125 || n === 133 ? 'r24' : 'r20' };
@@ -1890,6 +1895,7 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
     members: mm,
     lengths: fm.map(memberLength),
     ...(opts.supportsManual ? { suspended: true } : {}),
+    ...(opts.plane ? { plane: true } : {}),
     nodeColumn: Int32Array.from(nodeCol),
     bases: bases.map((b) => ({ ...b, standard: cols[b.column]?.parts[0]?.w.part.id })),
     anchors,

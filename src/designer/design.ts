@@ -648,8 +648,13 @@ export function ballastLoads(d: Design, kgMissing?: number): UserLoad[] {
 /** ballast whose weight the analysis is to find (G min) */
 export const ballastToFind = (d: Design) => (d.ballast ?? []).filter((b) => b.kg === undefined);
 
-/** checks the ballast has to make pass: holding down (bases in tension), stability, mechanisms */
-export const BALLAST_CHECKS = ['uplift', 'stability', 'unstable'];
+/**
+ * checks the ballast has to make pass: no base has to hold the section down (overturning) — in every
+ * combination, with the combinations SA of the stability in service (permanent loads γ = 0.9, the
+ * service loads where they overturn). A loss of stability of the frame (no bracing) is no matter of
+ * the ballast: more weight makes it worse.
+ */
+export const BALLAST_CHECKS = ['uplift'];
 
 /**
  * Least weight (multiple of `step`) for which `ok` holds, searched by doubling and halving: 0 when no

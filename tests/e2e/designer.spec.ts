@@ -330,7 +330,8 @@ test('designer: outdoors no part is used less than indoors', async ({ page }) =>
   await expect(verdict).toHaveAttribute('data-stale', '0');
   const indoor = await rows();
   expect(indoor.size).toBeGreaterThan(8);
-  expect([...indoor.values()].every((r) => r.combo.startsWith('A '))).toBe(true);
+  // indoors: in service only (A, and SA: stability in service with the service loads where they overturn)
+  expect([...indoor.values()].every((r) => /^S?A /.test(r.combo))).toBe(true);
 
   // the same section outdoors: the working wind, and the day without wind as the combinations A0
   await page.getByTestId('designer-exposure').selectOption('out');

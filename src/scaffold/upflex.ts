@@ -67,7 +67,7 @@ export interface LedgerSection {
 }
 
 /** ledger profiles RHP 60 × 30 (strong axis y = vertical loads) */
-export const LEDGERS: Record<'r20' | 'r20u' | 'r30' | 'r24' | 'uhv', LedgerSection> = {
+export const LEDGERS: Record<'r20' | 'r20u' | 'r30' | 'r24' | 'uhv' | 'uhv2', LedgerSection> = {
   r20: {
     name: 'RHP 60×30×2,0 S355',
     A: 3.34 * cm2,
@@ -114,6 +114,21 @@ export const LEDGERS: Record<'r20' | 'r20u' | 'r30' | 'r24' | 'uhv', LedgerSecti
     g: 7.2,
     w: { N: 117 * kN, My: 175 * kNcm, Vz: 60.0 * kN, Mx: 129 * kNcm, Mz: 154 * kNcm, Vy: 67.6 * kN },
     span: { N: 117 * kN + ((3.01 * 32) / 1.1) * kN, My: ((3.01 * 32) / 1.1) * 11 * kNcm },
+  },
+  /**
+   * reinforced ledger UHV-2: a lattice as UHV Plus with the top chord of UH-2 (RHP 60×30×2.4 S460);
+   * bottom chord and height as UHV Plus (assumed: RHP 40×20×3, 11 cm). Permissible loads: the UHV
+   * table of the Tabellenbuch (the same for UHV Plus and UHV-2).
+   */
+  uhv2: {
+    name: 'UHV-2 (RHP 60×30×2,4 S460 + RHP 40×20×3, h = 11 cm)',
+    A: 6.95 * cm2,
+    Iy: (17.38 + 1.68 + ((3.94 * 3.01) / 6.95) * 11 ** 2) * cm4,
+    Iz: (5.83 + 5.21) * cm4,
+    J: (14.3 + 4.57) * cm4,
+    g: 6.4,
+    w: { N: 95.2 * kN, My: 144 * kNcm, Vz: 48.6 * kN, Mx: 106 * kNcm, Mz: 128 * kNcm, Vy: 55.0 * kN },
+    span: { N: 164.8 * kN + ((3.01 * 32) / 1.1) * kN, My: ((3.01 * 32) / 1.1) * 11 * kNcm },
   },
   r24: {
     name: 'RHP 60×30×2,4 S460',

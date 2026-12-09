@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { analyzeScaffold } from '../scaffold/structure';
 import { buildScaffoldModel } from '../scaffold/model';
 import { analyzeScaffoldModel, DEFAULT_ANALYSIS } from '../scaffold/analysis';
+import { ledgerZulQ } from '../scaffold/upflex';
 import { CATALOG } from './catalog';
 import { BALLAST_CHECKS, anchorAngle, ballastAt, ballastLoads, deckSpan, leastBallast, designBom, designDoc, designIssues, emptyDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, type Design, type Placed } from './design';
 
@@ -356,11 +357,12 @@ describe('designer: section of a PERI UP scaffold', () => {
   };
 
   /** the section with the ballast without a weight at `kg` */
-  const solveBallast = (d: Design, kg: number) => {
+  /** the section as the designer calculates it (with the ballast without a weight at `kg`) */
+  const solveBallast = (d: Design, kg: number, o: Partial<typeof DEFAULT_ANALYSIS> = {}, keepLoad: (l: { id: string }) => boolean = () => true) => {
     const { doc, loads, fixings, hanging } = designDoc(d, kg);
-    const m = buildScaffoldModel(analyzeScaffold(doc), loads, [], { fixings, plane: true, hanging });
+    const m = buildScaffoldModel(analyzeScaffold(doc, { tol: 0.02 }), loads.filter(keepLoad), [], { fixings, plane: true, planLoads: false, capByArticle: true, hanging });
     const s = d.settings;
-    return analyzeScaffoldModel(m, { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? 200 : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dirs: ['x'], calm: true });
+    return analyzeScaffoldModel(m, { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? 200 : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dirs: ['x'], calm: true, gFavW: true, ...o });
   };
 
   it('ledgers at the permissible line load of the PERI Tabellenbuch are used to 100 %', () => {
@@ -439,6 +441,90 @@ describe('designer: section of a PERI UP scaffold', () => {
     // a given weight is the one taken
     d.ballast[0].kg = 2000;
     expect(designDoc(d, 99).loads.filter((l) => l.name === 'Ballast B1').map((l) => l.value)).toEqual([9810, 9810]);
+  });
+
+  /**
+   * section A-A of the PERI training task (second generation): standards 2.0 m and 1.5 m apart, the
+   * right one hanging on a UBK-2 150/200; UHV-2 ledgers, field 2.5 m | 3.0 m (b = 2.75 m), class 3 on
+   * top of the left bay, class 5 on the right bay, decks without service load in between; indoors,
+   * anchored on the left standard at the right bay
+   */
+  const sectionAA = () => {
+    const d = emptyDesign();
+    // indoors, no wind
+    d.settings.outdoor = false;
+    for (const x of [0, 2]) {
+      place(d, 'UJB 38-50/30', x, 0);
+      place(d, 'UVB 24', x, 0.3);
+      place(d, 'UVR-2 200', x, 1.4);
+      place(d, 'UVR-2 200', x, 3.4);
+      place(d, 'UVR-2 300', x, 5.9);
+    }
+    const deck = (work: boolean, cls: number) => ({ width: 2.5, width2: 3.0, sides: 2 as const, work, cls });
+    const lo = place(d, 'UHV-2 200', 1, 0.32);
+    lo.deck = undefined;
+    place(d, 'UHV-2 200', 1, 2.32).deck = deck(false, 3);
+    place(d, 'UHV-2 200', 1, 4.32).deck = deck(false, 3);
+    const top = place(d, 'UHV-2 200', 1, 6.32);
+    top.deck = deck(true, 3);
+    d.parts.push({ id: 'R1', article: art('UVR-2 300').article, x: 3.5, z: 1.94 });
+    const r2 = place(d, 'UHV-2 150', 2.75, 2.32);
+    r2.deck = undefined;
+    const r4 = place(d, 'UHV-2 150', 2.75, 4.32);
+    r4.deck = deck(true, 5);
+    d.parts.push({ id: 'G1', article: art('UBK-2 150/200').article, x: 3.5, z: 2.32, dir: -1 });
+    const std = d.parts.find((p) => p.x === 0 && p.article === art('UVR-2 200').article && p.z > 2)!;
+    d.anchors.push({ id: 'A1', part: std.id, z: 4.32, angle: 180 });
+    const middle = d.parts.find((p) => p.x === 2 && p.article === art('UVR-2 200').article && p.z < 2)!;
+    return { d, lo, top, r4, middle };
+  };
+
+  it('section A-A of the training task as calculated by hand: ledgers UHV-2, standard UVR-2, diagonal UBK-2', () => {
+    const { d, top, r4, middle } = sectionAA();
+    // load width (2.5 + 3.0) / 2 = 2.75 m
+    expect(designDoc(d).loads.find((l) => l.id === `${top.id}.q`)!.value).toBeCloseTo(2000 * 2.75, 6);
+    const r = solveBallast(d, 0);
+    const worst = (part: string, check: string) => Math.max(...r.checks.filter((c) => c.part === part && c.check === check).map((c) => c.eta));
+    // UHV-2: the reinforced ledger (lattice), the UHV table of the Tabellenbuch
+    const { doc, loads, fixings, hanging } = designDoc(d);
+    const m = buildScaffoldModel(analyzeScaffold(doc, { tol: 0.02 }), loads, [], { fixings, plane: true, hanging });
+    expect(m.members.find((x) => x.part === top.id)!.ledger).toBe('uhv2');
+    const qk = (p: Placed) => loads.filter((l) => l.parts[0] === p.id && l.dir === undefined).reduce((a, l) => a + l.value, 0);
+    // v1 = (2.0 + 0.3) · 2.75 = 6.32 kN/m, zul. q = 13.6 kN/m (UHV-2 200): 46 %
+    expect(qk(top) / ledgerZulQ('PLUS', true, 2)!).toBeCloseTo(6.325 / 13.6, 3);
+    // v2 = (4.5 + 0.3) · 2.75 = 13.2 kN/m, zul. q = 19.8 kN/m (UHV-2 150): 67 %
+    expect(qk(r4) / ledgerZulQ('PLUS', true, 1.5)!).toBeCloseTo(13.2 / 19.8, 3);
+    // and the analysis finds no more in them than these (with the frame action) in service
+    expect(r.checks.filter((c) => c.part === r4.id && c.check === 'ledger' && /Tabellenbuch/.test(c.detail ?? '')).every((c) => c.eta < 0.75)).toBe(true);
+    // standard B: N = 27.87 kN by hand (decks only; here with the weight of the scaffold), zul. N for
+    // the buckling length 2.0 m: κ·N_Rd / 1.5 = 24.6 kN (UVR-2, Ø48.3×2.7)
+    const b = r.checks.filter((c) => c.part === middle.id && c.check === 'buckling').sort((x, y) => y.eta - x.eta)[0];
+    expect(b.detail).toMatch(/L_cr = 2\.00 m/);
+    expect(-b.N! / b.eta / 1.5 / 1e3).toBeCloseTo(24.6, 0);
+    expect(-b.N! / 1.5 / 1e3).toBeGreaterThan(27.87);
+    expect(-b.N! / 1.5 / 1e3).toBeLessThan(27.87 * 1.12);
+    // diagonal: A = 19.8 / 2 = 9.9 kN; one UBK-2 in tension: zul. V = 5.16 kN — not enough (192 %)
+    expect(worst('G1', 'diagonal')).toBeGreaterThan(1.5);
+    // anchored as drawn the left base does not lift off: it cannot overturn
+    expect(r.bases.find((x) => x.part === d.parts[0].id)!.Vmin).toBeGreaterThan(0);
+    expect(r.checks.some((c) => c.check === 'uplift')).toBe(false);
+  });
+
+  it('section A-A without the anchor: G min of the ballast as by hand (γ = 0.9 holding, the load where it overturns)', async () => {
+    const { d, lo } = sectionAA();
+    d.anchors = [];
+    d.ballast = [{ id: 'B1', part: lo.id, x: 1, w: 0.8 }];
+    const held = (kg: number, o: Partial<typeof DEFAULT_ANALYSIS> = {}, keep?: (l: { id: string }) => boolean) =>
+      !solveBallast(d, kg, o, keep).checks.some((c) => BALLAST_CHECKS.includes(c.check) && c.eta > 1);
+    // by hand about the middle base, without horizontal loads: 1.5 · (19.8 kN · 0.75 m) + 1.5 · weight
+    // of the right side vs 0.9 · (3 decks 1.65 kN + scaffold left + G) · their levers: about 1.9 t
+    const noH = (kg: number) => held(kg, { bows: false, sway: 0 }, (l) => !l.id.endsWith('.H'));
+    const plain = await leastBallast(async (kg) => noH(kg), 50, 1000);
+    expect(plain).toBeGreaterThan(1700);
+    expect(plain).toBeLessThanOrEqual(2050);
+    // with the notional horizontal load and the sway imperfection of EN 12811-1 more, under 3 t
+    expect(held(plain!)).toBe(false);
+    expect(held(3000)).toBe(true);
   });
 
   it('least ballast: none needed, found to the step, or not enough up to the limit', async () => {

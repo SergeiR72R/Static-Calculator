@@ -50,6 +50,16 @@ export interface AnalysisOptions {
    */
   gFavR?: boolean;
   /**
+   * stability in service (overturning, lifting off): combinations SA. The vertical loads of the user
+   * in service, by what they belong to (the id before its last dot: a deck — its weight and its
+   * service load; a ballast), each
+   * either unfavourable (permanent γ = 1.5, service γ = 1.5) or favourable (permanent γ = 0.9, no
+   * service load) — every pattern of up to 3 parts, else all, none, each alone and all but one; the
+   * self weight of the scaffold γ = 0.9; the horizontal loads of the working state γ = 1.5. As a hand
+   * check of the overturning: the loads where they overturn, the weights where they hold down.
+   */
+  gFavW?: boolean;
+  /**
    * slack of the diagonals after the approval (0.1 / 0.3 cm …); off as in PERI ForceControl, whose
    * results this analysis follows
    */
@@ -455,6 +465,8 @@ export function buildLoadCases(model: ScaffoldModel, opt: AnalysisOptions) {
   const uh = Object.fromEntries(W.map((w) => [w, { G: [emptyLoads3(frame), emptyLoads3(frame)], Q: [emptyLoads3(frame), emptyLoads3(frame)] }])) as Record<(typeof W)[number], Record<'G' | 'Q', Loads3[]>>;
   let userG = 0;
   let userQ = 0;
+  /** vertical loads of the user acting in service, by the parts they lie on (patterns of SA) */
+  const uEach: { name: string; g: Loads3; q: Loads3 }[] = [];
   for (const u of model.user ?? []) {
     const when = u.when ?? 'all';
     if (u.dir) {
@@ -469,13 +481,23 @@ export function buildLoadCases(model: ScaffoldModel, opt: AnalysisOptions) {
       continue;
     }
     const ld = u.case === 'G' ? ugw[when] : uqw[when];
+    let own: Loads3 | null = null;
+    if (when === 'all' || when === 'work') {
+      // loads of one part (designer: "D7.g", "D7.q"; a ballast "B1.1", "B1.2") together
+      const name = u.load.replace(/\.[^.]*$/, '');
+      let it = uEach.find((x) => x.name === name);
+      if (!it) uEach.push((it = { name, g: emptyLoads3(frame), q: emptyLoads3(frame) }));
+      own = u.case === 'G' ? it.g : it.q;
+    }
     let sum = 0;
     for (const p of u.nodal) {
       ld.nodal[p.node * 6 + 2] -= p.F;
+      if (own) own.nodal[p.node * 6 + 2] -= p.F;
       sum += p.F;
     }
     for (const l of u.members) {
       ld.member.push({ m: l.m, q: [0, 0, -l.q] });
+      own?.member.push({ m: l.m, q: [0, 0, -l.q] });
       sum += l.q * mlen[l.m];
     }
     if (u.case === 'G') userG += sum;
@@ -499,7 +521,7 @@ export function buildLoadCases(model: ScaffoldModel, opt: AnalysisOptions) {
     }
     return w;
   };
-  return { g, q, s, ug, uq, ugw, uqw, userH, wind, notional, dhb, dhbForce, level, totalG, totalQ, userG, userQ };
+  return { g, q, s, ug, uq, ugw, uqw, uEach, userH, wind, notional, dhb, dhbForce, level, totalG, totalQ, userG, userQ };
 }
 
 /** combinations of EN 12811-1 (working and out of service), γ_F = 1.5, with sway imperfection */
@@ -537,6 +559,39 @@ export function buildCombos(model: ScaffoldModel, opt: AnalysisOptions): { combo
   for (const [dn, d] of dirs) working('A', dn, d, windy);
   // a day without wind outdoors: the notional horizontal load instead of the working wind
   if (windy && opt.calm) for (const [dn, d] of dirs) working('A0', dn, d, false);
+  if (opt.gFavW) {
+    // stability in service: the loads where they overturn, the weights where they hold down (patterns)
+    const items = [...(lc.totalQ > 0 ? [{ name: 'Q', g: emptyLoads3(model.frame), q: lc.q }] : []), ...lc.uEach];
+    const n = items.length;
+    const all = (1 << n) - 1;
+    const masks = n <= 3 ? [...Array(1 << n).keys()] : [...new Set([0, all, ...items.map((_, i) => 1 << i), ...items.map((_, i) => all & ~(1 << i))])];
+    const stab = (name: string, dn: string, d: V3, wind: boolean, mask: number) => {
+      const v = emptyLoads3(model.frame);
+      addScaled(v, lc.g, GAMMA_G_FAV);
+      items.forEach((it, i) => {
+        const on = !!(mask & (1 << i));
+        addScaled(v, it.g, on ? GAMMA_F : GAMMA_G_FAV);
+        if (on) addScaled(v, it.q, GAMMA_F);
+      });
+      const c = emptyLoads3(model.frame);
+      addScaled(c, v, 1);
+      if (wind) addScaled(c, lc.wind(d, 0.4), GAMMA_F * opt.qWork);
+      else if (!lc.dhbForce) addScaled(c, lc.notional(d), GAMMA_F);
+      if (lc.dhbForce && (opt.dhbDir ?? 'xy').includes(d[0] !== 0 ? 'x' : 'y')) addScaled(c, lc.dhb(d), GAMMA_F);
+      if (psi) addScaled(c, swayOf(v, psi, d, model), 1);
+      for (const w of ['all', 'work', wind ? 'wind' : 'calm'] as const) {
+        addScaled(c, lc.userH('G', d, w), GAMMA_F);
+        addScaled(c, lc.userH('Q', d, w), GAMMA_F);
+      }
+      const on = items.filter((_, i) => mask & (1 << i)).map((it) => it.name);
+      combos.push({ name: `${name} ${dn} [${on.length ? on.join(' + ') : '–'}]`, loads: c, dir: d });
+    };
+    for (const mask of masks)
+      for (const [dn, d] of dirs) {
+        stab('SA', dn, d, windy, mask);
+        if (windy && opt.calm) stab('SA0', dn, d, false, mask);
+      }
+  }
   if (opt.outdoor && opt.qMax > 0) {
     // out of service: permanent loads γ = 1.5 + share of the service load + maximum wind
     for (const [dn, d] of dirs) {
@@ -910,6 +965,36 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
       lcr[k] = Math.max((hi - lo) * (top ? 2 : 1), 0.25);
     });
   }
+  // a plane section: buckling out of its plane between the levels where ledgers, brackets or anchors
+  // hold the standard across (the ledgers of the other direction at the same levels, as by hand with
+  // the buckling length of the ledger spacing), with the free top as a cantilever
+  const lcrOut = new Float64Array(frame.members.length);
+  if (model.plane) {
+    const across = new Uint8Array(frame.nodes.length);
+    frame.members.forEach((m, k) => {
+      const kd = members[k].kind;
+      if (kd === 'ledger' || kd === 'bracket' || kd === 'anchor' || kd === 'jack' || members[k].tie) {
+        across[m.i] = 1;
+        across[m.j] = 1;
+      }
+    });
+    for (const s of frame.supports) if (s.dof === 0 || s.dof === 2) across[s.node] = 1;
+    for (const ns of colNodes.values()) {
+      const hz = ns.filter((n, i) => across[n] || i === 0).map((n) => frame.nodes[n][2]);
+      const zTop = frame.nodes[ns[ns.length - 1]][2];
+      frame.members.forEach((m, k) => {
+        if (members[k].kind !== 'standard' || model.nodeColumn[m.i] !== model.nodeColumn[ns[0]]) return;
+        const zm = (frame.nodes[m.i][2] + frame.nodes[m.j][2]) / 2;
+        let lo = hz[0];
+        let hi = Infinity;
+        for (const z of hz) {
+          if (z <= zm) lo = z;
+          if (z >= zm && z < hi) hi = z;
+        }
+        lcrOut[k] = Math.max(hi === Infinity ? 2 * (zTop - lo) : hi - lo, 0.25);
+      });
+    }
+  }
   // bow imperfections: per standard its segments between held nodes (local, L_el/250) and the whole
   // height (global, L_tot/500); equivalent loads q = 8·N·e/L² with the opposite forces at the ends
   const bowSegs: { members: number[]; a: number; b: number; L: number; e: number }[] = [];
@@ -1112,10 +1197,15 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
           const N = Math.min(sectionForces(mr, 0).N, sectionForces(mr, mr.L).N);
           // flexural buckling with χ only in a first-order analysis; with the second order the
           // stability is in the forces of the standards (as PERI ForceControl: no separate χ check)
+          const dims = m.tube === 't27' ? [48.3, 2.7, 320] : m.tube === 't36' ? [48.3, 3.6, 355] : [48.3, 3.2, 320];
           if (N < 0 && !opt.secondOrder) {
-            const dims = m.tube === 't27' ? [48.3, 2.7, 320] : m.tube === 't36' ? [48.3, 3.6, 355] : [48.3, 3.2, 320];
             const b = standardBuckling(lcr[k], dims[0], dims[1], dims[2]);
             put({ part: m.part, check: 'buckling', eta: -N / Math.min(b.NRd, T.NRd), combo: cb.name, N, detail: `L_cr = ${lcr[k].toFixed(2)} m, χ = ${b.chi.toFixed(2)}` });
+          }
+          // out of the plane of a section (not in its analysis): χ for the spacing of its ledgers
+          if (N < 0 && lcrOut[k] > 0) {
+            const b = standardBuckling(lcrOut[k], dims[0], dims[1], dims[2]);
+            put({ part: m.part, check: 'buckling', eta: -N / Math.min(b.NRd, T.NRd), combo: cb.name, N, detail: `⊥: L_cr = ${lcrOut[k].toFixed(2)} m, χ = ${b.chi.toFixed(2)}, N_b,Rd = ${(b.NRd / 1e3).toFixed(1)} kN` });
           }
           if (m.joint) {
             const sf = sectionForces(mr, 0);
@@ -1181,7 +1271,7 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
         if (m.conn?.[0] && m.conn?.[1]) {
           const fk = frame.members[k];
           const Ls = Math.hypot(frame.nodes[fk.j][0] - frame.nodes[fk.i][0], frame.nodes[fk.j][1] - frame.nodes[fk.i][1]);
-          const zul = ledgerZulQ(m.head!, m.ledger === 'uhv', Ls);
+          const zul = ledgerZulQ(m.head!, m.ledger === 'uhv' || m.ledger === 'uhv2', Ls);
           const q = Math.abs(mr.q[2]) / GAMMA_F;
           if (zul && q > 0) put({ part: m.part, check: 'ledger', eta: q / zul, combo: cb.name, N: mid.N, M: mid.My, V: mr.fi[2], detail: `Tabellenbuch: q = ${(q / 1e3).toFixed(2)} kN/m, zul. q = ${(zul / 1e3).toFixed(2)} kN/m` });
         }

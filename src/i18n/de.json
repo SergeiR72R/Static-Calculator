@@ -1634,12 +1634,12 @@
       "ballastMode": {
         "what": "Ob das Gewicht des Ballasts vorgegeben ist oder das Programm das kleinste nötige Gewicht G min ermittelt.",
         "why": "Ballast sichert ein freistehendes Gerüst gegen Kippen und Abheben der Fußpunkte, wenn es nicht verankert werden kann.",
-        "effect": "„G min berechnen“: Das Programm wiederholt die Berechnung mit verschiedenen Gewichten (Verdoppeln, dann Halbieren, Schritt 10 kg) und findet das kleinste Gewicht ohne Zug in einem Fußpunkt und mit stabilem Schnitt. Das Ergebnis wird mit diesem Gewicht gezeigt. „Gewicht vorgeben“: Berechnung mit dem eingegebenen Gewicht."
+        "effect": "„G min berechnen“: Das Programm wiederholt die Berechnung mit verschiedenen Gewichten (Verdoppeln, dann Halbieren, Schritt 10 kg) und findet das kleinste Gewicht, mit dem das Gerüst nicht kippt — kein Fußpunkt muss es auf Zug halten. Maßgebend sind die Kombinationen SA: haltende Gewichte (und Ballast) γ = 0,9, die kippenden Lasten γ = 1,5, mit horizontaler Ersatzlast und Schiefstellung. Das Ergebnis wird mit diesem Gewicht gezeigt. Einen Stabilitätsverlust eines Rahmens ohne Diagonalen behebt Ballast nicht — dafür Diagonalen oder Anker."
       },
       "ballastKg": {
         "what": "Gewicht des Ballasts auf diesem Schnitt (Rahmen), kg.",
         "why": "Ballast auf den Belägen zwischen Rahmen verteilt sich auf beide; den Anteil dieses Rahmens eingeben.",
-        "effect": "Ständige Last G: γ = 1,5 in den Arbeitskombinationen (belastet den Riegel), γ = 0,9 in den Stabilitätskombinationen S (hält nieder). Auf den Riegel als zwei gleiche Kräfte in den Viertelspunkten des Ballasts."
+        "effect": "Ständige Last G: γ = 1,5 in den Arbeitskombinationen A (belastet den Riegel), γ = 0,9 in den Stabilitätskombinationen SA und S (hält nieder). Auf den Riegel als zwei gleiche Kräfte in den Viertelspunkten des Ballasts."
       },
       "ballastW": {
         "what": "Länge des Ballasts entlang des Riegels oder der Konsole.",
@@ -1791,7 +1791,7 @@
     "classShort": "LK {n}",
     "unstable": "Der Schnitt verliert seine Stabilität (Schwanken): Diagonalen oder Anker setzen",
     "classNew": "Lastklasse neuer Beläge",
-    "comboLegend": "A — Arbeitsbetrieb: im Freien mit Arbeitswind 0,2 kN/m², im Gebäude mit der horizontalen Ersatzlast. A0 — Arbeitsbetrieb im Freien bei Windstille (horizontale Ersatzlast statt Wind). R — außer Betrieb mit maximalem Wind, S — Standsicherheit (ständige Lasten γ = 0,9). ±x — Richtung von Wind und Schiefstellung.",
+    "comboLegend": "A — Arbeitsbetrieb: im Freien mit Arbeitswind 0,2 kN/m², im Gebäude mit der horizontalen Ersatzlast. A0 — Arbeitsbetrieb im Freien bei Windstille (horizontale Ersatzlast statt Wind). R — außer Betrieb mit maximalem Wind, S — Standsicherheit (ständige Lasten γ = 0,9). SA — Standsicherheit im Betrieb (Kippen): Gewichte, wo sie halten, γ = 0,9; Gewichte und Verkehrslasten, wo sie kippen, γ = 1,5 (SA0 — bei Windstille); in Klammern die voll belasteten Beläge. ±x — Richtung von Wind und Schiefstellung.",
     "ledgerFree": "Riegel ohne Rosette",
     "ledgerFreeHint": "Der Riegel wird zwischen zwei Stielen im Abstand seiner Länge in beliebiger Höhe gesetzt; wo der Stiel keine Rosette hat, wird eine Klemmrosette UEV 180° gesetzt.",
     "why": {

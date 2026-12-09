@@ -105,6 +105,11 @@ export interface DesignSettings {
   outdoor: boolean;
   /** peak velocity pressure of the maximum wind, N/m² (0: no out-of-service combinations) */
   qMax: number;
+  /**
+   * standard joints secured with bolts (carry tension; default, also for older sections without it);
+   * false: contact joints without tension (as PERI ForceControl)
+   */
+  secured?: boolean;
 }
 
 export interface Design {
@@ -116,7 +121,7 @@ export interface Design {
   settings: DesignSettings;
 }
 
-export const DEFAULT_SETTINGS: DesignSettings = { loadClass: 3, g: 300, field: 2.5, outdoor: true, qMax: 0 };
+export const DEFAULT_SETTINGS: DesignSettings = { loadClass: 3, g: 300, field: 2.5, outdoor: true, qMax: 0, secured: true };
 
 export const emptyDesign = (): Design => ({ name: '', parts: [], anchors: [], ballast: [], settings: { ...DEFAULT_SETTINGS } });
 

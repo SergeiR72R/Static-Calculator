@@ -153,6 +153,8 @@ export interface ComboResult {
   stability?: string[];
   /** node of a mechanism / instability */
   errorNode?: number;
+  /** standards whose joint (not secured) opened under tension at the end of the iteration */
+  openJoints?: string[];
   /** largest horizontal and vertical displacement, m, and their nodes */
   dh: number;
   dv: number;
@@ -642,6 +644,8 @@ interface Solved {
   noLift: boolean;
   /** the system lost its stability with the second order: mode, member forces then; continued in first order */
   stability?: { node: number; mode: Float64Array | null; N: Float64Array };
+  /** members of the standard joints opened under tension at the end */
+  open: number[];
 }
 
 /** non-linear solution of one combination */
@@ -714,7 +718,8 @@ function solveCombo(fr: Frame3, model: ScaffoldModel, loads0: Loads3, secondOrde
         else {
           // first step: linear, without slack
           st.elong = first || !withSlack ? 0 : dstate[k] * m.diag.slack;
-          st.eaFactor = dstate[k] > 0 ? 1 : m.diag.eaC / m.diag.eaT;
+          // 2: kept switching between tension and compression without slack: the mean of both
+          st.eaFactor = dstate[k] === 2 ? (1 + m.diag.eaC / m.diag.eaT) / 2 : dstate[k] > 0 ? 1 : m.diag.eaC / m.diag.eaT;
         }
       } else {
         if (secondOrder && Ns) st.N = Ns[k];
@@ -790,10 +795,12 @@ function solveCombo(fr: Frame3, model: ScaffoldModel, loads0: Loads3, secondOrde
       for (let c = 0; c < 3; c++) d += (r.u[fmk.j * 6 + c] - r.u[fmk.i * 6 + c]) * t[c];
       const slack = withSlack ? m.diag.slack : 0;
       const s = d > slack ? 1 : d < -slack ? -1 : 0;
-      // a diagonal that keeps switching stays out (its slack is not used up reliably)
+      // a diagonal that keeps switching stays out (its slack is not used up reliably); without slack it
+      // only changes between its stiffness in tension and in compression (about no force): it stays in
+      // with the mean of both (out it would leave the parts it holds without it)
       if (s !== dstate[k] && flips[k] < 4) {
         flips[k]++;
-        dstate[k] = flips[k] >= 4 ? 0 : s;
+        dstate[k] = flips[k] < 4 ? s : withSlack ? 0 : 2;
         changed = true;
       }
     }
@@ -891,12 +898,33 @@ function solveCombo(fr: Frame3, model: ScaffoldModel, loads0: Loads3, secondOrde
       else dN = 1;
       Ns = newN;
     }
-    if (!changed && dk < 0.03 && dN < 0.02 && it > 1) {
+    const done = !changed && dk < 0.03 && dN < 0.02 && it > 1;
+    // second order ending a metre (or a radian) away: the stiffness left with the axial forces is next
+    // to nothing (the matrix still factorised) — the system loses its stability as when it does not;
+    // the node moving most and the displacements as the mode, the combination again in first order
+    if (secondOrder && Ns && (done || it === MAX)) {
+      let far = -1;
+      let most = 0;
+      for (let d = 0; d < r.u.length; d++) {
+        const v = Math.abs(r.u[d]) / (d % 6 < 3 ? NEAR_FREE_T : NEAR_FREE_R);
+        if (v > most) [most, far] = [v, d];
+      }
+      if (most > 1) {
+        stability = { node: Math.floor(far / 6), mode: Float64Array.from(r.u), N: Ns };
+        secondOrder = false;
+        Ns = null;
+        if (it === MAX) MAX++;
+        continue;
+      }
+    }
+    if (done) {
       converged = true;
       break;
     }
   }
-  return { r, iterations: Math.min(it, MAX), converged, noLift, stability };
+  const open: number[] = [];
+  for (let k = 0; k < nM; k++) if (jopen[k]) open.push(k);
+  return { r, iterations: Math.min(it, MAX), converged, noLift, stability, open };
 }
 
 /** set-up of the analysis: solver, combinations, check data; the combinations are run one by one */
@@ -1150,7 +1178,8 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
       stabilityParts = list.map(([id]) => id);
       for (const [part, f] of list) put({ part, check: 'stability', eta: f.eta, combo: cb.name, detail: f.detail, N: f.N });
     }
-    out.push({ name: cb.name, ok: true, iterations: sol.iterations, converged: sol.converged, noLift: sol.noLift, stability: stabilityParts, dh, dv, dhNode, dvNode, sumV, ...(opt.keep ? { u: Float64Array.from(r.u), reactions: Float64Array.from(r.reactions), members: r.members } : {}) });
+    const openJoints = [...new Set(sol.open.map((k) => members[k].part))];
+    out.push({ name: cb.name, ok: true, iterations: sol.iterations, converged: sol.converged, noLift: sol.noLift, stability: stabilityParts, ...(openJoints.length ? { openJoints } : {}), dh, dv, dhNode, dvNode, sumV, ...(opt.keep ? { u: Float64Array.from(r.u), reactions: Float64Array.from(r.reactions), members: r.members } : {}) });
 
     // utilisation of the standard tube at both ends of a member
     const tubeEta = (k: number, x: number) => {

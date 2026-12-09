@@ -404,7 +404,7 @@ export default function DesignerApp() {
     try {
       const s = d.settings;
       // (the loads of the decks and the wind on the field width come with the section: designDoc)
-      const opt = { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? WORK_WIND : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dhbLoad: 0, dirs: ['x' as const], diagrams: true, calm: true, gFavW: true };
+      const opt = { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? WORK_WIND : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dhbLoad: 0, spliceNoTension: s.secured === false, dirs: ['x' as const], diagrams: true, calm: true, gFavW: true };
       const solve = async (kg: number | undefined, label: (pr: { done: number; total: number }) => string) => {
         const { doc, loads, fixings, hanging } = designDoc(d, kg);
         const st = analyzeScaffold(doc, { tol: 0.02 });
@@ -652,6 +652,17 @@ export default function DesignerApp() {
                 { value: 'in', label: fmt.t('scaffold.site.indoor') },
               ]}
               onChange={(v) => dz.setSettings({ outdoor: v === 'out' })}
+            />
+            <SelectField
+              label={fmt.t('scaffold.calc.splice')}
+              help="designer.secured"
+              value={s.secured === false ? 'free' : 'bolt'}
+              testId="designer-secured"
+              options={[
+                { value: 'bolt', label: fmt.t('designer.securedBolt') },
+                { value: 'free', label: fmt.t('scaffold.calc.spliceFree') },
+              ]}
+              onChange={(v) => dz.setSettings({ secured: v === 'bolt' })}
             />
             {s.outdoor && <NumberField label={fmt.t('designer.qMax')} q="areaLoad" showUnit value={s.qMax} onChange={(v) => dz.setSettings({ qMax: Math.max(0, v) })} help="designer.qMax" testId="designer-qmax" />}
           </div>

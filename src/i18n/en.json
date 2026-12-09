@@ -805,7 +805,8 @@
         "coupler": "Tubes on couplers: {n} parts, up to {eta} %{dir}. The coupler may slip on the tube: add a safety coupler right next to the loaded one or replace the tube by a PERI UP ledger or diagonal.",
         "ledgerSway": "Ledgers: {n} parts, up to {eta} %{dir} – bending from the sway of the scaffold under wind, not from the deck load. Add diagonals in the adjacent bays or a fixing to the building: they take the moment off the ledgers.",
         "deck": "Decks: {n} parts, up to {eta} %. The load class of the analysis exceeds the class allowed for the span of the deck (approval, table 29): shorten the span, use another deck type or lower the load class.",
-        "bracket": "Brackets: {n} parts, up to {eta} %{dir}. Use a shorter bracket, a smaller field width or load on the bracket deck, or put a standard under the bracket."
+        "bracket": "Brackets: {n} parts, up to {eta} %{dir}. Use a shorter bracket, a smaller field width or load on the bracket deck, or put a standard under the bracket.",
+        "jointOpen": "The standard joints {parts} are in tension and open in the combinations {names}: the upper scaffold comes off the part below, overturns and loses its stability — ballast and bases below the joint no longer hold it. Secure these joints with bolts (setting “Standard joints”) or change the layout. Utilisations and displacements in these combinations are computed after the loss of stability — they are not real forces."
       }
     },
     "adv": {
@@ -1650,6 +1651,11 @@
         "what": "Horizontal position of the middle of the ballast.",
         "why": "Ballast nearer the base that lifts holds it down more.",
         "effect": "Changes the lever of the weight about the bases and the bending of the ledger."
+      },
+      "secured": {
+        "what": "Whether the standard joints (standard on standard, standard on the base collar UVB) carry tension.",
+        "why": "A joint that is not secured is a contact joint: the standard just sits on the spigot below. Pulled upwards (overturning, ballast on the bottom ledger) the joint opens and the upper scaffold comes off the part below.",
+        "effect": "“Secured with bolts” (default): the joint carries tension, checked by Eq. 23 of the approval. “No tension” (as PERI ForceControl): the joint opens under tension; with ballast below a joint and the standard above it pulled upwards the ballast then does not work."
       }
     },
     "tent": {
@@ -1797,7 +1803,8 @@
     "why": {
       "clampNear": "No room for a clamp rosette here: closer than 10 cm to a rosette of the standard. Move the ledger to the rosette or further from it.",
       "clampEnd": "No room for a clamp rosette here: closer than 10 cm to the end of the standard tube (or a base standard)."
-    }
+    },
+    "securedBolt": "secured with bolts (carry tension)"
   },
   "tent": {
     "auto": "from drawing",

@@ -805,7 +805,8 @@
         "coupler": "Rohre an Kupplungen: {n} Teile, bis {eta} %{dir}. Die Kupplung kann auf dem Rohr rutschen: eine Sicherungskupplung direkt an die belastete setzen oder das Rohr durch einen PERI-UP-Riegel oder eine Diagonale ersetzen.",
         "ledgerSway": "Riegel: {n} Teile, bis {eta} %{dir} – Biegung aus dem Schwanken des Gerüsts unter Wind, nicht aus der Belaglast. Diagonalen in den Nachbarfeldern oder eine Befestigung am Bauwerk ergänzen: sie nehmen das Moment aus den Riegeln.",
         "deck": "Beläge: {n} Teile, bis {eta} %. Die Lastklasse der Berechnung ist höher als für die Feldweite des Belags zulässig (Zulassung, Tabelle 29): Feldweite verkleinern, anderen Belagtyp einsetzen oder Lastklasse senken.",
-        "bracket": "Konsolen: {n} Teile, bis {eta} %{dir}. Kürzere Konsole, kleinere Feldbreite oder Last auf dem Konsolbelag, oder einen Stiel unter die Konsole setzen."
+        "bracket": "Konsolen: {n} Teile, bis {eta} %{dir}. Kürzere Konsole, kleinere Feldbreite oder Last auf dem Konsolbelag, oder einen Stiel unter die Konsole setzen.",
+        "jointOpen": "Die Ständerstöße {parts} werden in den Kombinationen {names} auf Zug beansprucht und öffnen sich: Der obere Teil des Gerüsts hebt vom unteren ab, kippt und verliert die Stabilität — Ballast und Fußpunkte unterhalb des Stoßes halten ihn nicht mehr. Stöße mit Bolzen sichern (Einstellung „Ständerstöße“) oder das System ändern. Ausnutzungen und Verschiebungen dieser Kombinationen sind nach dem Stabilitätsverlust berechnet — keine realen Kräfte."
       }
     },
     "adv": {
@@ -1650,6 +1651,11 @@
         "what": "Horizontale Lage der Mitte des Ballasts.",
         "why": "Ballast näher am abhebenden Fußpunkt hält stärker.",
         "effect": "Ändert den Hebel des Gewichts zu den Fußpunkten und die Biegung des Riegels."
+      },
+      "secured": {
+        "what": "Ob die Ständerstöße (Ständer auf Ständer, Ständer auf Anfangsstück UVB) Zug übertragen.",
+        "why": "Ein ungesicherter Stoß ist ein Kontaktstoß: Der Ständer steht nur auf dem Rohrverbinder darunter. Wird er nach oben gezogen (Kippen, Ballast auf dem untersten Riegel), öffnet sich der Stoß und der obere Teil hebt ab.",
+        "effect": "„Mit Bolzen gesichert“ (Standard): Der Stoß überträgt Zug, Nachweis nach Gl. 23 der Zulassung. „Ohne Zug“ (wie PERI ForceControl): Der Stoß öffnet sich unter Zug; hängt der Ballast unterhalb eines Stoßes und wird der Ständer darüber nach oben gezogen, wirkt der Ballast dann nicht."
       }
     },
     "tent": {
@@ -1797,7 +1803,8 @@
     "why": {
       "clampNear": "Hier passt keine Klemmrosette: näher als 10 cm an einer Rosette des Stiels. Riegel an die Rosette oder weiter davon weg setzen.",
       "clampEnd": "Hier passt keine Klemmrosette: näher als 10 cm am Ende des Stielrohrs (oder ein Basisstiel)."
-    }
+    },
+    "securedBolt": "mit Bolzen gesichert (zugfest)"
   },
   "tent": {
     "auto": "aus Zeichnung",

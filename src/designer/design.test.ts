@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { assessScaffold } from '../scaffold/advice';
 import { analyzeScaffold } from '../scaffold/structure';
 import { buildScaffoldModel } from '../scaffold/model';
 import { analyzeScaffoldModel, DEFAULT_ANALYSIS } from '../scaffold/analysis';
@@ -353,7 +354,7 @@ describe('designer: section of a PERI UP scaffold', () => {
     const { doc, loads, fixings, hanging } = designDoc(d);
     const m = buildScaffoldModel(analyzeScaffold(doc), loads, [], { fixings, plane: true, hanging });
     const s = d.settings;
-    return analyzeScaffoldModel(m, { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? 200 : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dirs: ['x'], diagrams: true, calm: true });
+    return analyzeScaffoldModel(m, { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? 200 : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, spliceNoTension: s.secured === false, dirs: ['x'], diagrams: true, calm: true });
   };
 
   /** the section with the ballast without a weight at `kg` */
@@ -362,7 +363,7 @@ describe('designer: section of a PERI UP scaffold', () => {
     const { doc, loads, fixings, hanging } = designDoc(d, kg);
     const m = buildScaffoldModel(analyzeScaffold(doc, { tol: 0.02 }), loads.filter(keepLoad), [], { fixings, plane: true, planLoads: false, capByArticle: true, hanging });
     const s = d.settings;
-    return analyzeScaffoldModel(m, { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? 200 : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dirs: ['x'], calm: true, gFavW: true, ...o });
+    return analyzeScaffoldModel(m, { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? 200 : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, spliceNoTension: s.secured === false, dirs: ['x'], calm: true, gFavW: true, ...o });
   };
 
   it('ledgers at the permissible line load of the PERI Tabellenbuch are used to 100 %', () => {
@@ -503,6 +504,10 @@ describe('designer: section of a PERI UP scaffold', () => {
     expect(-b.N! / b.eta / 1.5 / 1e3).toBeCloseTo(24.6, 0);
     expect(-b.N! / 1.5 / 1e3).toBeGreaterThan(27.87);
     expect(-b.N! / 1.5 / 1e3).toBeLessThan(27.87 * 1.12);
+    // the left bay without diagonals: the middle standard sways at 2.32 m (held only at the base and
+    // by the anchor at 4.32 m); in second order it loses its stability (the hand calculation takes
+    // L_cr = 2.0 m, braced) — the forces above are those of the first order
+    expect(r.combos.some((c) => c.name === 'A +x' && c.stability?.length)).toBe(true);
     // diagonal: A = 19.8 / 2 = 9.9 kN; one UBK-2 in tension: zul. V = 5.16 kN — not enough (192 %)
     expect(worst('G1', 'diagonal')).toBeGreaterThan(1.5);
     // anchored as drawn the left base does not lift off: it cannot overturn
@@ -526,6 +531,38 @@ describe('designer: section of a PERI UP scaffold', () => {
     expect(held(plain!)).toBe(false);
     expect(held(3000)).toBe(true);
   });
+
+  it('free-standing section with ballast on the bottom ledger: joints secured by default; contact joints open and it overturns', async () => {
+    const { d, lo } = sectionAA();
+    expect(d.settings.secured).toBe(true);
+    // outdoors, not anchored, the left bay braced over its height (as the user ran it)
+    d.settings.outdoor = true;
+    d.anchors = [];
+    for (const [i, z] of [0.32, 2.32, 4.32].entries()) d.parts.push({ id: `X${i}`, article: '133445', x: 0, z, dir: 1, side: i === 0 ? -1 : 1 } as Placed);
+    d.ballast = [{ id: 'B1', part: lo.id, x: 1, w: 0.8 }];
+    const ok = (r: ReturnType<typeof solveBallast>) => !r.checks.some((c) => BALLAST_CHECKS.includes(c.check) && c.eta > 1);
+    const g = (await leastBallast(async (kg) => ok(solveBallast(d, kg))))!;
+    // about 2.8 t with the pattern of the service loads (right bay loaded, left decks empty) and the wind
+    expect(g).toBeGreaterThan(2400);
+    expect(g).toBeLessThan(3200);
+    // secured: the left standard holds the ballast by tension in its joint with the base collar; stable,
+    // displacements of centimetres, what fails is what fails by hand (diagonal UBK-2 192 %)
+    const r = solveBallast(d, g);
+    expect(r.combos.some((c) => c.stability?.length)).toBe(false);
+    expect(Math.max(...r.combos.map((c) => c.dh))).toBeLessThan(0.08);
+    expect(Math.max(...r.checks.filter((c) => c.part === 'G1' && c.check === 'diagonal').map((c) => c.eta))).toBeGreaterThan(1.5);
+    expect(Math.max(...r.checks.map((c) => c.eta))).toBeLessThan(2.5);
+    // contact joints (as PERI ForceControl): the joint above the ballast opens, the scaffold above
+    // overturns — reported as such, not as a lack of diagonals
+    const f = solveBallast(d, g, { spliceNoTension: true });
+    const lost = f.combos.filter((c) => c.stability?.length);
+    expect(lost.length).toBeGreaterThan(0);
+    expect(lost.every((c) => c.openJoints?.length)).toBe(true);
+    const a = assessScaffold({ issues: [], result: f });
+    expect(a.todo[0].key).toBe('jointOpen');
+    expect(a.todo.some((t) => t.key === 'stabilityLost')).toBe(false);
+    expect(String(a.todo[0].params!.names).length).toBeLessThan(80);
+  }, 120000);
 
   it('least ballast: none needed, found to the step, or not enough up to the limit', async () => {
     expect(await leastBallast(async () => true)).toBe(0);

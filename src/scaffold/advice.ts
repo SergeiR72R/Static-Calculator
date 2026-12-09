@@ -93,6 +93,9 @@ function mainDir(combos: string[]): 'x' | 'y' | null {
   return x >= 0.75 * n ? 'x' : y >= 0.75 * n ? 'y' : null;
 }
 
+/** names of combinations for a message: the first few, then how many more */
+export const comboNames = (names: string[], max = 3) => names.slice(0, max).join(', ') + (names.length > max ? ` … (+${names.length - max})` : '');
+
 export function assessScaffold(inp: AssessInput): Assessment {
   const fix: Finding[] = [];
   const todo: Finding[] = [];
@@ -102,10 +105,10 @@ export function assessScaffold(inp: AssessInput): Assessment {
   for (const d of inp.defects ?? []) fix.push({ key: 'defect', level: 'block', parts: d.parts, params: { n: d.parts.length } });
   if (res) {
     const mech = res.combos.filter((c) => !c.ok).map((c) => c.name);
-    if (mech.length) fix.push({ key: 'mechanism', level: 'block', parts: res.unstable, params: { names: mech.join(', ') } });
+    if (mech.length) fix.push({ key: 'mechanism', level: 'block', parts: res.unstable, params: { names: comboNames(mech) } });
     else if (res.unstable.length) fix.push({ key: 'unheld', level: 'block', parts: res.unstable, params: { n: res.unstable.length } });
     const open = res.combos.filter((c) => c.ok && !c.converged).map((c) => c.name);
-    if (open.length) fix.push({ key: 'notConverged', level: 'warn', parts: [], params: { names: open.join(', ') } });
+    if (open.length) fix.push({ key: 'notConverged', level: 'warn', parts: [], params: { names: comboNames(open) } });
   }
   for (const l of inp.audit?.listed ?? []) {
     if (l.fate === 'noWeight') continue;
@@ -141,9 +144,18 @@ export function assessScaffold(inp: AssessInput): Assessment {
   if (res) {
     const lost = res.combos.filter((c) => c.stability?.length);
     if (lost.length) {
-      const parts = [...new Set(lost.flatMap((c) => c.stability!))];
-      const dir = mainDir(lost.map((c) => c.name));
-      todo.push({ key: 'stabilityLost', level: 'fail', parts, params: { names: lost.map((c) => c.name).join(', '), ...(dir ? { dir } : {}) } });
+      // standard joints opened under tension there (not secured): the scaffold above comes off the part
+      // below (the ballast or the bases below the joint no longer hold it); the cause, not the bracing
+      const opened = lost.filter((c) => c.openJoints?.length);
+      if (opened.length) {
+        const joints = [...new Set(opened.flatMap((c) => c.openJoints!))];
+        todo.push({ key: 'jointOpen', level: 'fail', parts: joints, params: { names: comboNames(opened.map((c) => c.name)), parts: comboNames(joints, 4) } });
+      }
+      if (opened.length < lost.length) {
+        const rest = lost.filter((c) => !c.openJoints?.length);
+        const dir = mainDir(rest.map((c) => c.name));
+        todo.push({ key: 'stabilityLost', level: 'fail', parts: [...new Set(rest.flatMap((c) => c.stability!))], params: { names: comboNames(rest.map((c) => c.name)), ...(dir ? { dir } : {}) } });
+      }
     }
     for (const g of GROUPS) {
       const cs = res.checks.filter((c) => g.checks.includes(c.check));
@@ -181,7 +193,7 @@ export function assessScaffold(inp: AssessInput): Assessment {
   const order = { block: 0, fail: 1, warn: 2, info: 3 };
   fix.sort((a, b) => order[a.level] - order[b.level]);
   // lost stability first, then by the utilisation
-  const rank = (t: Finding) => (t.key === 'stabilityLost' ? Infinity : Number(t.params?.eta ?? 0));
+  const rank = (t: Finding) => (t.key === 'jointOpen' ? Infinity : t.key === 'stabilityLost' ? 1e9 : Number(t.params?.eta ?? 0));
   todo.sort((a, b) => order[a.level] - order[b.level] || rank(b) - rank(a));
 
   // several failures from the horizontal load in one direction: say the common cause first

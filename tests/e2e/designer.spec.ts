@@ -352,3 +352,38 @@ test('designer: outdoors no part is used less than indoors', async ({ page }) =>
   for (const [key, r] of outdoor) expect(storm.get(key)?.eta ?? 0, key).toBeGreaterThanOrEqual(r.eta - 1e-4);
   expect([...storm.values()].some((r) => r.combo.startsWith('R '))).toBe(true);
 });
+
+test('designer: ballast on the bottom ledger — G min found by the analysis, then taken as its weight', async ({ page }) => {
+  // a free frame 1.5 m wide, 4 m high, braced, in the maximum wind, no anchor: it overturns without ballast
+  const design = {"name":"","parts":[{"id":"D1","article":"100411","x":0,"z":0,"ext":0.2},{"id":"D2","article":"100014","x":0,"z":0.2},{"id":"D3","article":"100009","x":0,"z":0.44},{"id":"D4","article":"100009","x":0,"z":2.44},{"id":"D5","article":"100411","x":1.5,"z":0,"ext":0.2},{"id":"D6","article":"100014","x":1.5,"z":0.2},{"id":"D7","article":"100009","x":1.5,"z":0.44},{"id":"D8","article":"100009","x":1.5,"z":2.44},{"id":"D9","article":"114641","x":0,"z":0.32},{"id":"D10","article":"114641","x":0,"z":2.32,"deck":{"width":2.5,"work":true,"cls":3}},{"id":"D11","article":"114641","x":0,"z":4.32,"deck":{"width":2.5,"work":true,"cls":3}},{"id":"D12","article":"400057","x":0,"z":0.32,"dir":1}],"anchors":[],"settings":{"loadClass":3,"g":300,"field":2.5,"outdoor":true,"qMax":1000}};
+  await page.addInitScript((d) => localStorage.setItem('balken.designer', d), JSON.stringify(design));
+  await page.goto('/');
+  await page.getByTestId('mode-designer').click();
+  await page.getByTestId('designer-canvas').scrollIntoViewIfNeeded();
+  // the ballast tool: the block lies on the ledger under the pointer
+  await page.getByTestId('designer-tool-ballast').click();
+  const l = await bbox(page, 'D9');
+  await at(page, l.x + l.width / 2, l.y - 20);
+  await expect(page.getByTestId('designer-ballast-B1')).toBeVisible();
+  await expect(page.getByTestId('designer-ballast-label-B1')).toHaveText('G min = ?');
+  await expect(page.getByTestId('designer-props')).toContainText('D9');
+  await expect(page.getByTestId('designer-ballast-gmin-B1')).toContainText('G min = ?');
+  // the analysis finds the least weight and shows the result with it
+  const verdict = page.getByTestId('scaffold-verdict');
+  await page.getByTestId('designer-run').click();
+  // (several analyses: doubling, then halving the weight)
+  await expect(page.getByTestId('designer-ballast-label-B1')).toHaveText(/^G min = [\d\s ]+ kg$/, { timeout: 90_000 });
+  await expect(verdict).toHaveAttribute('data-stale', '0');
+  const label = (await page.getByTestId('designer-ballast-label-B1').textContent())!;
+  const kg = Number(label.replace(/\D/g, ''));
+  expect(kg).toBeGreaterThan(500);
+  expect(kg).toBeLessThan(3000);
+  await expect(page.locator('[data-testid="designer-check-row"][data-check="uplift"]')).toHaveCount(0);
+  // taken as its weight: the section with it holds as well
+  await page.getByTestId('designer-ballast-take-B1').click();
+  await expect(page.getByTestId('designer-ballast-label-B1')).toHaveText(label.replace('G min', 'G'));
+  await expect(page.getByTestId('designer-ballast-kg-B1')).toHaveValue(String(kg));
+  // removed with its ledger
+  await page.getByTestId('designer-remove').click();
+  await expect(page.getByTestId('designer-ballast-B1')).toHaveCount(0);
+});

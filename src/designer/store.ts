@@ -7,7 +7,7 @@ import { storage } from '../state/persist';
 import type { ScaffoldResult } from '../scaffold/analysis';
 import type { ModelNote } from '../scaffold/model';
 import { DEFAULT_FAMILIES, FAMILIES } from './catalog';
-import { DEFAULT_SETTINGS, emptyDesign, orphanClamps, type Design, type DesignAnchor, type DesignSettings, type Placed } from './design';
+import { DEFAULT_SETTINGS, emptyDesign, fitBallastOn, orphanClamps, type Design, type DesignAnchor, type DesignBallast, type DesignSettings, type Placed } from './design';
 
 const KEY = 'balken.designer';
 const FAM_KEY = 'balken.designer.families';
@@ -34,6 +34,11 @@ export interface DesignRun {
   notes: ModelNote[];
   /** the section it was calculated for */
   design: Design;
+  /**
+   * ballast without a weight: the least weight found (kg, the same on each such ballast; 0: none
+   * needed), null when no weight up to the limit holds the section; the result is with this weight
+   */
+  gmin?: number | null;
 }
 
 interface DesignerState {
@@ -61,6 +66,9 @@ interface DesignerState {
   addAnchor: (a: Omit<DesignAnchor, 'id'>) => void;
   removeAnchor: (id: string) => void;
   updateAnchor: (id: string, patch: Partial<DesignAnchor>) => void;
+  /** a ballast on a ledger or bracket; its id */
+  addBallast: (b: Omit<DesignBallast, 'id'>) => string;
+  updateBallast: (id: string, patch: Partial<DesignBallast>) => void;
   setSettings: (s: Partial<DesignSettings>) => void;
   setName: (name: string) => void;
   undo: () => void;
@@ -77,6 +85,7 @@ function normalise(d: Design): Design {
     ...emptyDesign(),
     ...d,
     anchors: d.anchors ?? [],
+    ballast: d.ballast ?? [],
     settings,
     parts: d.parts.map((p) => (p.deck && p.deck.cls === undefined ? { ...p, deck: { ...p.deck, cls: settings.loadClass } } : p)),
   };
@@ -213,6 +222,8 @@ export const useDesigner = create<DesignerState>()((set, get) => ({
         parts: orphans.length ? left.parts.filter((p) => !orphans.includes(p.id)) : left.parts,
         // anchors selected themselves or on a removed standard
         anchors: d.anchors.filter((a) => !ids.includes(a.part) && !ids.includes(a.id)),
+        // ballast selected itself or on a removed part
+        ballast: (d.ballast ?? []).filter((b) => !ids.includes(b.part) && !ids.includes(b.id)),
       };
     }),
   addAnchor: (a) =>
@@ -231,6 +242,15 @@ export const useDesigner = create<DesignerState>()((set, get) => ({
     })),
   removeAnchor: (id) => get().edit((d) => ({ ...d, anchors: d.anchors.filter((a) => a.id !== id) })),
   updateAnchor: (id, patch) => get().edit((d) => ({ ...d, anchors: d.anchors.map((a) => (a.id === id ? { ...a, ...patch } : a)) })),
+  addBallast: (b) => {
+    const id = nextId(
+      (get().design.ballast ?? []).map((x) => x.id),
+      'B',
+    );
+    get().edit((d) => ({ ...d, ballast: [...(d.ballast ?? []), fitBallastOn(d, { ...b, id })] }));
+    return id;
+  },
+  updateBallast: (id, patch) => get().edit((d) => ({ ...d, ballast: (d.ballast ?? []).map((b) => (b.id === id ? fitBallastOn(d, { ...b, ...patch }) : b)) })),
   setSettings: (s) => get().edit((d) => ({ ...d, settings: { ...d.settings, ...s } })),
   setName: (name) => get().edit((d) => ({ ...d, name })),
   undo: () => {

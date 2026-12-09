@@ -71,6 +71,29 @@ export function anchorAngle(d: Design, a: DesignAnchor): number {
   return x <= (Math.min(...xs) + Math.max(...xs)) / 2 ? 180 : 0;
 }
 
+/**
+ * Ballast lying on a ledger or bracket (blocks of concrete, water tanks …): its weight acts on the
+ * section as a permanent load, favourable (γ = 0.9) in the combinations of stability out of service.
+ */
+export interface DesignBallast {
+  id: string;
+  /** the ledger or bracket it lies on */
+  part: string;
+  /** middle of the ballast along the part, m */
+  x: number;
+  /** length of the ballast along the part, m */
+  w: number;
+  /** weight on this section, kg; none: the least weight needed is calculated (G min) */
+  kg?: number;
+}
+
+/** length of a new ballast along its part, m */
+export const BALLAST_W = 0.8;
+/** gravity, m/s² (weight of a ballast in kg as a force) */
+export const GRAVITY = 9.81;
+/** weights of the ballast are calculated to this step, kg */
+export const BALLAST_STEP = 10;
+
 export interface DesignSettings {
   /** load class EN 12811-1 given to new decks (each deck keeps its own) */
   loadClass: number;
@@ -88,12 +111,14 @@ export interface Design {
   name: string;
   parts: Placed[];
   anchors: DesignAnchor[];
+  /** ballast on ledgers and brackets (older sections: none) */
+  ballast?: DesignBallast[];
   settings: DesignSettings;
 }
 
 export const DEFAULT_SETTINGS: DesignSettings = { loadClass: 3, g: 300, field: 2.5, outdoor: true, qMax: 0 };
 
-export const emptyDesign = (): Design => ({ name: '', parts: [], anchors: [], settings: { ...DEFAULT_SETTINGS } });
+export const emptyDesign = (): Design => ({ name: '', parts: [], anchors: [], ballast: [], settings: { ...DEFAULT_SETTINGS } });
 
 const EPS = 0.006;
 const near = (a: number, b: number, t = EPS) => Math.abs(a - b) <= t;
@@ -557,6 +582,97 @@ export const maxLoadClass = (d: Design) => Math.max(0, ...d.parts.filter((p) => 
 const ROT_X = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 const ROT_Y = [0, -1, 0, 1, 0, 0, 0, 0, 1];
 const ROT_NX = [-1, 0, 0, 0, -1, 0, 0, 0, 1];
+// ---------------------------------------------------------------- ballast
+
+/** span of a ledger or bracket along x (smaller, larger), or null for other parts */
+function carrierSpan(p: Placed): [number, number] | null {
+  const k = cat(p)?.kind;
+  if (k !== 'ledger' && k !== 'bracket') return null;
+  const [x0, , x1] = ends(p);
+  return [Math.min(x0, x1), Math.max(x0, x1)];
+}
+
+/**
+ * Place of a ballast near the pointer: on the ledger or bracket under it (the pointer on the part or up
+ * to `above` over it), its middle at the pointer but the whole ballast on the part.
+ */
+export function ballastAt(d: Design, px: number, pz: number, w = BALLAST_W, above = 0.8, reach = 0.15): Omit<DesignBallast, 'id' | 'kg'> | null {
+  let best: { p: Placed; dz: number; span: [number, number] } | null = null;
+  for (const p of d.parts) {
+    const span = carrierSpan(p);
+    if (!span || px < span[0] - 0.02 || px > span[1] + 0.02) continue;
+    const dz = pz - p.z;
+    if (dz < -reach || dz > above) continue;
+    if (!best || Math.abs(dz) < Math.abs(best.dz)) best = { p, dz, span };
+  }
+  if (!best) return null;
+  return { part: best.p.id, ...fitBallast(best.span, px, w) };
+}
+
+/** a ballast of length w with its middle near x kept on the span (shorter when the span is short) */
+function fitBallast([a, b]: [number, number], x: number, w: number) {
+  const ww = r3(Math.min(Math.max(w, 0.05), (b - a) * 0.9));
+  return { x: r3(Math.min(Math.max(x, a + ww / 2), b - ww / 2)), w: ww };
+}
+
+/** a ballast moved or resized, still lying on its part */
+export function fitBallastOn(d: Design, b: DesignBallast): DesignBallast {
+  const p = d.parts.find((q) => q.id === b.part);
+  const span = p && carrierSpan(p);
+  return span ? { ...b, ...fitBallast(span, b.x, b.w) } : b;
+}
+
+/** height of the top of the part a ballast lies on (for the drawing) */
+export const ballastBase = (d: Design, b: DesignBallast) => (d.parts.find((p) => p.id === b.part)?.z ?? 0) + 0.09;
+
+/**
+ * Loads of the ballast: its weight in two equal parts at its quarter points (as spread over its length),
+ * permanent. A ballast without weight (G min to be found) gets `kgMissing` (none: no load).
+ */
+export function ballastLoads(d: Design, kgMissing?: number): UserLoad[] {
+  const out: UserLoad[] = [];
+  for (const b of d.ballast ?? []) {
+    const kg = b.kg ?? kgMissing;
+    const p = d.parts.find((q) => q.id === b.part);
+    const span = p && carrierSpan(p);
+    if (!kg || kg <= 0 || !span) continue;
+    const L = span[1] - span[0];
+    [-1, 1].forEach((s, i) => {
+      const at = Math.min(Math.max((b.x + (s * b.w) / 4 - span[0]) / L, 0), 1);
+      out.push({ id: `${b.id}.${i + 1}`, name: `Ballast ${b.id}`, case: 'G', kind: 'point', value: (kg * GRAVITY) / 2, at, parts: [b.part] });
+    });
+  }
+  return out;
+}
+
+/** ballast whose weight the analysis is to find (G min) */
+export const ballastToFind = (d: Design) => (d.ballast ?? []).filter((b) => b.kg === undefined);
+
+/** checks the ballast has to make pass: holding down (bases in tension), stability, mechanisms */
+export const BALLAST_CHECKS = ['uplift', 'stability', 'unstable'];
+
+/**
+ * Least weight (multiple of `step`) for which `ok` holds, searched by doubling and halving: 0 when no
+ * ballast is needed, null when even `max` is not enough.
+ */
+export async function leastBallast(ok: (kg: number) => Promise<boolean>, step = BALLAST_STEP, start = 250, max = 51200): Promise<number | null> {
+  if (await ok(0)) return 0;
+  let lo = 0;
+  let hi = start;
+  while (!(await ok(hi))) {
+    lo = hi;
+    hi *= 2;
+    if (hi > max) return null;
+  }
+  while (hi - lo > step) {
+    const mid = Math.ceil((lo + hi) / 2 / step) * step;
+    if (mid >= hi) break;
+    if (await ok(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
 const mat = (R: number[], t: V3) => [R[0], R[1], R[2], t[0], R[3], R[4], R[5], t[1], R[6], R[7], R[8], t[2]];
 
 export interface DesignDoc {
@@ -570,9 +686,10 @@ export interface DesignDoc {
 /**
  * The section as a drawing of PERI CAD (parts with their system geometry) with the loads of its decks
  * (line loads on the ledgers and brackets: self weight and working load times the field width) and
- * its anchors (fixings in x). The analysis holds it out of its plane (ModelOptions.plane).
+ * its anchors (fixings in x), the ballast with its weight (`kgMissing`: the weight tried for a ballast
+ * without one). The analysis holds it out of its plane (ModelOptions.plane).
  */
-export function designDoc(d: Design): DesignDoc {
+export function designDoc(d: Design, kgMissing?: number): DesignDoc {
   const parts: ScaffoldPart[] = [];
   const geom: Record<string, PartGeom> = {};
   const add = (id: string, c: { article: string; name: string; desc: string }, m: number[], g?: PartGeom) => {
@@ -639,6 +756,8 @@ export function designDoc(d: Design): DesignDoc {
     loads.push({ id: `${p.id}.g`, name: `G ${p.id}`, case: 'G', kind: 'line', value: d.settings.g * w, at: 0.5, parts: [p.id] });
     if (p.deck.work) loads.push({ id: `${p.id}.q`, name: `Q ${p.id}`, case: 'Q', kind: 'line', value: deckLoad(d, p) * w, at: 0.5, parts: [p.id] });
   }
+  // ballast: its weight (or the one tried for G min)
+  loads.push(...ballastLoads(d, kgMissing));
   // horizontal loads of each decked level, in the direction of each combination, along its longest
   // decked part
   for (const lv of horizontalLoads(d)) {

@@ -3,7 +3,7 @@ import { analyzeScaffold } from '../scaffold/structure';
 import { buildScaffoldModel } from '../scaffold/model';
 import { analyzeScaffoldModel, DEFAULT_ANALYSIS } from '../scaffold/analysis';
 import { CATALOG } from './catalog';
-import { anchorAngle, deckSpan, designBom, designDoc, designIssues, emptyDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, type Design, type Placed } from './design';
+import { BALLAST_CHECKS, anchorAngle, ballastAt, ballastLoads, deckSpan, leastBallast, designBom, designDoc, designIssues, emptyDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, type Design, type Placed } from './design';
 
 const art = (name: string) => CATALOG.find((c) => c.name === name)!;
 let n = 0;
@@ -355,6 +355,14 @@ describe('designer: section of a PERI UP scaffold', () => {
     return analyzeScaffoldModel(m, { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? 200 : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dirs: ['x'], diagrams: true, calm: true });
   };
 
+  /** the section with the ballast without a weight at `kg` */
+  const solveBallast = (d: Design, kg: number) => {
+    const { doc, loads, fixings, hanging } = designDoc(d, kg);
+    const m = buildScaffoldModel(analyzeScaffold(doc), loads, [], { fixings, plane: true, hanging });
+    const s = d.settings;
+    return analyzeScaffoldModel(m, { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? 200 : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dirs: ['x'], calm: true });
+  };
+
   it('ledgers at the permissible line load of the PERI Tabellenbuch are used to 100 %', () => {
     // UH Plus / UHV Plus: zul. q in kN/m (p. 25, 26); g = 0.3 kN/m² and the working load make it up
     const rows: [string, number][] = [
@@ -389,6 +397,55 @@ describe('designer: section of a PERI UP scaffold', () => {
     expect(maxLoadClass(d)).toBe(4);
     // a new deck takes the class of the settings
     expect(snap(d, art('UCM 50 mit Zapfen'), 1.8, up.z)?.part.deck).toMatchObject({ cls: 6 });
+  });
+
+  it('ballast on a ledger: placed on it, its weight as permanent load, G min holds the section down', async () => {
+    // a free frame 1.5 m wide, 4 m high, braced, decks at 2 m and 4 m, in the maximum wind, no anchor
+    const d = emptyDesign();
+    d.settings.outdoor = true;
+    d.settings.qMax = 1000;
+    for (const x of [0, 1.5]) {
+      place(d, 'UJB 38-50/30', x, 0);
+      place(d, 'UVB 24', x, 0.3);
+      place(d, 'UVR 200', x, 1.4);
+      place(d, 'UVR 200', x, 3.4);
+    }
+    const lv = [...new Set(rosettes(d).map((r) => r.z))].sort((a, b) => a - b);
+    const lo = place(d, 'UH 150 Plus', 0.75, lv[0]);
+    lo.deck = undefined;
+    for (const z of [lv.find((v) => v > 1.9)!, lv[lv.length - 1]]) place(d, 'UH 150 Plus', 0.75, z).deck = { width: 2.5, work: true, cls: 3 };
+    place(d, 'UBL 150/200', 0.75, lv[0] + 0.5);
+    // the ballast lies on the ledger under the pointer, whole on it
+    expect(ballastAt(d, 0.75, lo.z + 0.3)).toMatchObject({ part: lo.id, x: 0.75, w: 0.8 });
+    expect(ballastAt(d, 1.45, lo.z + 0.3)).toMatchObject({ part: lo.id, x: 1.1, w: 0.8 });
+    expect(ballastAt(d, 0.75, lo.z + 1.2)).toBeNull();
+    d.ballast = [{ id: 'B1', part: lo.id, x: 0.75, w: 0.8 }];
+    // its weight in two halves at its quarter points; none without a weight
+    expect(ballastLoads(d)).toEqual([]);
+    const ls = ballastLoads(d, 1000);
+    expect(ls.map((l) => [l.case, l.kind, l.value, l.at])).toEqual([
+      ['G', 'point', 4905, expect.closeTo(0.55 / 1.5, 6)],
+      ['G', 'point', 4905, expect.closeTo(0.95 / 1.5, 6)],
+    ]);
+    const held = (kg: number) => !solveBallast(d, kg).checks.some((c) => BALLAST_CHECKS.includes(c.check) && c.eta > 1);
+    // without ballast the frame overturns; G min holds it, 10 kg less does not
+    expect(held(0)).toBe(false);
+    const g = await leastBallast(async (kg) => held(kg));
+    expect(g).toBeGreaterThan(500);
+    expect(g).toBeLessThan(3000);
+    expect(g! % 10).toBe(0);
+    expect(held(g!)).toBe(true);
+    expect(held(g! - 10)).toBe(false);
+    // a given weight is the one taken
+    d.ballast[0].kg = 2000;
+    expect(designDoc(d, 99).loads.filter((l) => l.name === 'Ballast B1').map((l) => l.value)).toEqual([9810, 9810]);
+  });
+
+  it('least ballast: none needed, found to the step, or not enough up to the limit', async () => {
+    expect(await leastBallast(async () => true)).toBe(0);
+    expect(await leastBallast(async (kg) => kg >= 1234)).toBe(1240);
+    expect(await leastBallast(async (kg) => kg >= 251)).toBe(260);
+    expect(await leastBallast(async () => false)).toBeNull();
   });
 
   it('decks on both sides of a ledger: half of each field; on one side: half of one field', () => {

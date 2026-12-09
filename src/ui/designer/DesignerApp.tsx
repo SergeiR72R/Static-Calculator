@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { CATALOG, DEFAULT_FAMILIES, DESIGN_KINDS, FAMILIES, byArticle, type DesignKind } from '../../designer/catalog';
-import { ANCHOR_ANGLES, WORK_WIND, anchorAngle, cat, deckClass, deckSpan, designBom, designDoc, designIssues, exampleDesign, maxLoadClass, standards, type Placed } from '../../designer/design';
+import { ANCHOR_ANGLES, BALLAST_CHECKS, WORK_WIND, anchorAngle, ballastToFind, cat, deckClass, deckSpan, designBom, designDoc, designIssues, exampleDesign, leastBallast, maxLoadClass, standards, type Placed } from '../../designer/design';
 import { useDesigner } from '../../designer/store';
 import { LOAD_CLASSES } from '../../scaffold/catalog';
 import { analyzeScaffold } from '../../scaffold/structure';
@@ -92,6 +92,68 @@ function Properties({ selected, setSelected }: { selected: string[]; setSelected
   const d = dz.design;
   const parts = d.parts.filter((p) => selected.includes(p.id));
   const anchorsSel = d.anchors.filter((a) => selected.includes(a.id));
+  const ballastSel = (d.ballast ?? []).filter((b) => selected.includes(b.id));
+  const run = dz.run && dz.run.design === d ? dz.run : null;
+  if (!parts.length && !anchorsSel.length && ballastSel.length)
+    return (
+      <div className="space-y-2 text-xs" data-testid="designer-props">
+        <div className="flex items-start justify-between gap-2">
+          <p className="font-semibold">{fmt.t('designer.props.ballast', { n: ballastSel.length })}</p>
+          <Button
+            size="sm"
+            variant="danger"
+            onClick={() => {
+              dz.removeParts(selected);
+              setSelected([]);
+            }}
+            aria-label={fmt.t('designer.props.remove')}
+            data-testid="designer-remove"
+          >
+            <IconTrash />
+          </Button>
+        </div>
+        {ballastSel.map((b) => (
+          <div key={b.id} className="space-y-1.5 rounded border border-slate-200 p-2 dark:border-slate-700">
+            <p className="num text-slate-500">
+              {b.id} · {fmt.t('designer.props.ballastOn', { part: `${b.part} ${byArticle.get(d.parts.find((x) => x.id === b.part)?.article ?? '')?.name ?? ''}` })}
+            </p>
+            <SelectField
+              label={fmt.t('designer.props.ballastMode')}
+              help="designer.ballastMode"
+              value={b.kg === undefined ? 'min' : 'given'}
+              testId={`designer-ballast-mode-${b.id}`}
+              options={[
+                { value: 'min', label: fmt.t('designer.props.ballastMin') },
+                { value: 'given', label: fmt.t('designer.props.ballastGiven') },
+              ]}
+              onChange={(v) => dz.updateBallast(b.id, { kg: v === 'min' ? undefined : (run?.gmin ?? 500) || 500 })}
+            />
+            {b.kg !== undefined ? (
+              <NumberField label={`${fmt.t('designer.props.ballastKg')} [kg]`} value={b.kg} onChange={(v) => dz.updateBallast(b.id, { kg: Math.max(0, Math.round(v)) })} help="designer.ballastKg" testId={`designer-ballast-kg-${b.id}`} />
+            ) : (
+              <div className="flex items-center justify-between gap-2" data-testid={`designer-ballast-gmin-${b.id}`}>
+                <span className="font-semibold">
+                  {run?.gmin === undefined || !run
+                    ? fmt.t('designer.props.gminRun')
+                    : run.gmin === null
+                      ? fmt.t('designer.props.gminNone')
+                      : run.gmin === 0
+                        ? fmt.t('designer.props.gminZero')
+                        : `G min = ${fmt.num(run.gmin, 0)} kg`}
+                </span>
+                {!!run?.gmin && (
+                  <Button size="sm" onClick={() => dz.updateBallast(b.id, { kg: run.gmin! })} data-testid={`designer-ballast-take-${b.id}`}>
+                    {fmt.t('designer.props.gminTake')}
+                  </Button>
+                )}
+              </div>
+            )}
+            <NumberField label={fmt.t('designer.props.ballastW')} q="length" value={b.w} onChange={(v) => dz.updateBallast(b.id, { w: v })} help="designer.ballastW" testId={`designer-ballast-w-${b.id}`} />
+            <NumberField label={fmt.t('designer.props.ballastX')} q="length" value={b.x} onChange={(v) => dz.updateBallast(b.id, { x: v })} help="designer.ballastX" testId={`designer-ballast-x-${b.id}`} />
+          </div>
+        ))}
+      </div>
+    );
   if (!parts.length && anchorsSel.length)
     return (
       <div className="space-y-2 text-xs" data-testid="designer-props">
@@ -340,17 +402,27 @@ export default function DesignerApp() {
     setBusy(fmt.t('designer.calc.model'));
     await new Promise((r) => setTimeout(r, 20));
     try {
-      const { doc, loads, fixings, hanging } = designDoc(d);
-      const st = analyzeScaffold(doc, { tol: 0.02 });
-      const model = buildScaffoldModel(st, loads, [], { fixings, plane: true, planLoads: false, capByArticle: true, hanging });
       const s = d.settings;
-      const result = await analyzeScaffoldParallel(
-        model,
-        // (the loads of the decks and the wind on the field width come with the section: designDoc)
-        { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? WORK_WIND : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dhbLoad: 0, dirs: ['x'], diagrams: true, calm: true },
-        (pr) => setBusy(fmt.t('designer.calc.progress', { done: pr.done, total: pr.total })),
-      );
-      dz.setRun({ result, notes: model.notes, design: d });
+      // (the loads of the decks and the wind on the field width come with the section: designDoc)
+      const opt = { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? WORK_WIND : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dhbLoad: 0, dirs: ['x' as const], diagrams: true, calm: true };
+      const solve = async (kg: number | undefined, label: (pr: { done: number; total: number }) => string) => {
+        const { doc, loads, fixings, hanging } = designDoc(d, kg);
+        const st = analyzeScaffold(doc, { tol: 0.02 });
+        const model = buildScaffoldModel(st, loads, [], { fixings, plane: true, planLoads: false, capByArticle: true, hanging });
+        const result = await analyzeScaffoldParallel(model, opt, (pr) => setBusy(label(pr)));
+        return { result, notes: model.notes };
+      };
+      // ballast without a weight: the least weight that holds the section down (no base in tension,
+      // no loss of stability), then the result with it
+      let gmin: number | null | undefined;
+      if (ballastToFind(d).length) {
+        gmin = await leastBallast(async (kg) => {
+          const r = await solve(kg, () => fmt.t('designer.calc.gmin', { kg: fmt.num(kg, 0) }));
+          return !r.result.checks.some((c) => BALLAST_CHECKS.includes(c.check) && c.eta > 1);
+        });
+      }
+      const { result, notes } = await solve(gmin ?? undefined, (pr) => fmt.t('designer.calc.progress', { done: pr.done, total: pr.total }));
+      dz.setRun({ result, notes, design: d, ...(gmin !== undefined ? { gmin } : {}) });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -422,6 +494,9 @@ export default function DesignerApp() {
             <ToolButton on={tool.kind === 'tube'} onClick={() => setTool({ kind: 'tube' })} testId="designer-tool-tube">
               {fmt.t('designer.tool.tube')}
             </ToolButton>
+            <ToolButton on={tool.kind === 'ballast'} onClick={() => setTool({ kind: 'ballast' })} testId="designer-tool-ballast">
+              {fmt.t('designer.tool.ballast')}
+            </ToolButton>
           </div>
           <div className="mt-2 flex flex-wrap gap-1">
             <Button size="sm" onClick={dz.undo} disabled={!dz.past.length} aria-label={fmt.t('designer.undo')} data-testid="designer-undo">
@@ -477,7 +552,7 @@ export default function DesignerApp() {
           }
         >
           <p className="mb-2 text-xs text-slate-600 dark:text-slate-300">{fmt.t('designer.intro')}</p>
-          <DesignCanvas tool={tool} setTool={setTool} selected={selected} setSelected={setSelected} eta={eta} points={points} reactions={reactions} anchorForces={anchorForces} shear={shear} unstable={unstable} />
+          <DesignCanvas tool={tool} setTool={setTool} selected={selected} setSelected={setSelected} eta={eta} points={points} reactions={reactions} anchorForces={anchorForces} shear={shear} unstable={unstable} gmin={fresh ? fresh.gmin : undefined} />
           {eta && (
             <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
               {fmt.t('designer.etaLegend')}

@@ -1630,6 +1630,26 @@
         "what": "Width of the deck field on the other side of the frame when it differs from the first one (e.g. a 2.57 m field on one side and 3.07 m on the other).",
         "why": "The ledger collects half of each of the two fields.",
         "effect": "Load width = (field width + field width on the other side) / 2."
+      },
+      "ballastMode": {
+        "what": "Whether the weight of the ballast is given or the program finds the least weight needed, G min.",
+        "why": "Ballast keeps a free-standing scaffold from overturning and its bases from lifting when it cannot be tied.",
+        "effect": "“Calculate G min”: the program repeats the analysis with different weights (doubling, then halving, step 10 kg) and finds the least weight with no base in tension and a stable section. The result is shown with this weight. “Given weight”: the analysis with the weight entered."
+      },
+      "ballastKg": {
+        "what": "Weight of the ballast on this section (frame), kg.",
+        "why": "Ballast on the decks between frames is shared by them; enter the part on this frame.",
+        "effect": "Permanent load G: γ = 1.5 in the working combinations (loads the ledger), γ = 0.9 in the stability combinations S (holds down). Put on the ledger as two equal forces at the quarter points of the ballast."
+      },
+      "ballastW": {
+        "what": "Length of the ballast along the ledger or bracket.",
+        "why": "Decides how the weight is spread over the ledger.",
+        "effect": "The weight acts as two forces of ½ G at the quarter points of the ballast. The ballast always stays on its part."
+      },
+      "ballastX": {
+        "what": "Horizontal position of the middle of the ballast.",
+        "why": "Ballast nearer the base that lifts holds it down more.",
+        "effect": "Changes the lever of the weight about the bases and the bending of the ledger."
       }
     },
     "tent": {
@@ -1649,7 +1669,8 @@
     "tool": {
       "select": "Select",
       "anchor": "Anchor",
-      "tube": "Tube on couplers"
+      "tube": "Tube on couplers",
+      "ballast": "Ballast"
     },
     "undo": "Undo",
     "redo": "Redo",
@@ -1687,7 +1708,19 @@
       "sidesBoth": "on both sides",
       "sidesOne": "on one side (end frame)",
       "width2": "Field width on the other side",
-      "span": "Load width: {b}"
+      "span": "Load width: {b}",
+      "ballast": "Ballast",
+      "ballastOn": "on {part}",
+      "ballastMode": "Weight of the ballast",
+      "ballastMin": "Calculate G min",
+      "ballastGiven": "Given weight",
+      "ballastKg": "Weight",
+      "gminRun": "G min = ? — press “Calculate”",
+      "gminNone": "Ballast does not help (more than 51 t)",
+      "gminZero": "No ballast needed",
+      "gminTake": "Take",
+      "ballastW": "Length of the ballast",
+      "ballastX": "Middle of the ballast, x"
     },
     "settings": "Loads and conditions",
     "name": "Name of the section",
@@ -1718,7 +1751,8 @@
       "select": "Click – select a part, band with the left button – several, right button – pan the drawing. Ctrl+C / Ctrl+V – copy and paste.",
       "paste": "Paste: the group follows the pointer (0.25 m, in height 0.5 m – rosettes on the grid). Click – place, several times; Esc – leave.",
       "anchor2": "Anchor: move the pointer to the wall – left of the standard (wall on the left) or right (wall on the right); click – place, Esc – cancel.",
-      "clamps": "Click to set the ledger; where there is no rosette a clamp rosette UEV 180° is set (shown with the ledger)."
+      "clamps": "Click to set the ledger; where there is no rosette a clamp rosette UEV 180° is set (shown with the ledger).",
+      "ballast": "Ballast: click over a ledger or bracket — the block lies on it. Without a weight the program finds G min."
     },
     "issue": {
       "noStandards": "Place at least one standard.",
@@ -1731,7 +1765,8 @@
       "model": "Model…",
       "progress": "Analysis {done} / {total}",
       "run": "Calculate",
-      "rerun": "Recalculate"
+      "rerun": "Recalculate",
+      "gmin": "Finding G min: {kg} kg…"
     },
     "families": "Parts in the catalogue",
     "familiesHint": "Which series of parts the catalogue shows.",

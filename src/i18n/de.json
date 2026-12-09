@@ -1630,6 +1630,26 @@
         "what": "Breite des Belagfeldes auf der anderen Seite des Rahmens, wenn sie von der ersten abweicht (z. B. 2,57 m auf einer und 3,07 m auf der anderen Seite).",
         "why": "Der Riegel sammelt die Hälfte jedes der beiden Felder.",
         "effect": "Lasteinzugsbreite = (Feldbreite + Feldbreite auf der anderen Seite) / 2."
+      },
+      "ballastMode": {
+        "what": "Ob das Gewicht des Ballasts vorgegeben ist oder das Programm das kleinste nötige Gewicht G min ermittelt.",
+        "why": "Ballast sichert ein freistehendes Gerüst gegen Kippen und Abheben der Fußpunkte, wenn es nicht verankert werden kann.",
+        "effect": "„G min berechnen“: Das Programm wiederholt die Berechnung mit verschiedenen Gewichten (Verdoppeln, dann Halbieren, Schritt 10 kg) und findet das kleinste Gewicht ohne Zug in einem Fußpunkt und mit stabilem Schnitt. Das Ergebnis wird mit diesem Gewicht gezeigt. „Gewicht vorgeben“: Berechnung mit dem eingegebenen Gewicht."
+      },
+      "ballastKg": {
+        "what": "Gewicht des Ballasts auf diesem Schnitt (Rahmen), kg.",
+        "why": "Ballast auf den Belägen zwischen Rahmen verteilt sich auf beide; den Anteil dieses Rahmens eingeben.",
+        "effect": "Ständige Last G: γ = 1,5 in den Arbeitskombinationen (belastet den Riegel), γ = 0,9 in den Stabilitätskombinationen S (hält nieder). Auf den Riegel als zwei gleiche Kräfte in den Viertelspunkten des Ballasts."
+      },
+      "ballastW": {
+        "what": "Länge des Ballasts entlang des Riegels oder der Konsole.",
+        "why": "Bestimmt, wie sich das Gewicht auf den Riegel verteilt.",
+        "effect": "Das Gewicht wirkt als zwei Kräfte ½ G in den Viertelspunkten des Ballasts. Der Ballast bleibt immer auf seinem Bauteil."
+      },
+      "ballastX": {
+        "what": "Horizontale Lage der Mitte des Ballasts.",
+        "why": "Ballast näher am abhebenden Fußpunkt hält stärker.",
+        "effect": "Ändert den Hebel des Gewichts zu den Fußpunkten und die Biegung des Riegels."
       }
     },
     "tent": {
@@ -1649,7 +1669,8 @@
     "tool": {
       "select": "Auswahl",
       "anchor": "Anker",
-      "tube": "Rohr mit Kupplungen"
+      "tube": "Rohr mit Kupplungen",
+      "ballast": "Ballast"
     },
     "undo": "Rückgängig",
     "redo": "Wiederholen",
@@ -1687,7 +1708,19 @@
       "sidesBoth": "beidseitig",
       "sidesOne": "einseitig (Endrahmen)",
       "width2": "Feldbreite auf der anderen Seite",
-      "span": "Lasteinzugsbreite: {b}"
+      "span": "Lasteinzugsbreite: {b}",
+      "ballast": "Ballast",
+      "ballastOn": "auf {part}",
+      "ballastMode": "Gewicht des Ballasts",
+      "ballastMin": "G min berechnen",
+      "ballastGiven": "Gewicht vorgeben",
+      "ballastKg": "Gewicht",
+      "gminRun": "G min = ? — „Berechnen“ drücken",
+      "gminNone": "Ballast hilft nicht (mehr als 51 t)",
+      "gminZero": "Kein Ballast nötig",
+      "gminTake": "Übernehmen",
+      "ballastW": "Länge des Ballasts",
+      "ballastX": "Mitte des Ballasts, x"
     },
     "settings": "Lasten und Bedingungen",
     "name": "Name des Schnitts",
@@ -1718,7 +1751,8 @@
       "select": "Klick – Teil wählen, Rahmen mit der linken Taste – mehrere, rechte Taste – Zeichnung verschieben. Strg+C / Strg+V – kopieren und einfügen.",
       "paste": "Einfügen: die Gruppe folgt dem Zeiger (0,25 m, in der Höhe 0,5 m – Rosetten im Raster). Klick – setzen, mehrmals möglich; Esc – beenden.",
       "anchor2": "Anker: Zeiger zur Wand führen – links vom Stiel (Wand links) oder rechts (Wand rechts); Klick – setzen, Esc – abbrechen.",
-      "clamps": "Klick setzt den Riegel; wo keine Rosette ist, wird eine Klemmrosette UEV 180° gesetzt (mit dem Riegel angezeigt)."
+      "clamps": "Klick setzt den Riegel; wo keine Rosette ist, wird eine Klemmrosette UEV 180° gesetzt (mit dem Riegel angezeigt).",
+      "ballast": "Ballast: über einen Riegel oder eine Konsole klicken — der Block liegt darauf. Ohne Gewicht ermittelt das Programm G min."
     },
     "issue": {
       "noStandards": "Mindestens einen Stiel setzen.",
@@ -1731,7 +1765,8 @@
       "model": "Modell…",
       "progress": "Berechnung {done} / {total}",
       "run": "Berechnen",
-      "rerun": "Neu berechnen"
+      "rerun": "Neu berechnen",
+      "gmin": "G min wird ermittelt: {kg} kg…"
     },
     "families": "Teile im Katalog",
     "familiesHint": "Welche Teilereihen der Katalog zeigt.",

@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { byArticle } from '../../designer/catalog';
-import { anchorAngle, cat, deckClass, designDoc, ends, hit, rosettes, seats, sideLines, snap, standards, tubePoint, type Candidate, type Design, type Placed } from '../../designer/design';
+import { anchorAngle, ballastAt, ballastBase, cat, deckClass, designDoc, ends, hit, rosettes, seats, sideLines, snap, standards, tubePoint, type Candidate, type Design, type DesignBallast, type Placed } from '../../designer/design';
 import { useDesigner } from '../../designer/store';
 import { useFmt } from '../hooks';
 import { DESIGN_COLOR } from './PartIcon';
 
 /** the tool of the canvas: select, a catalogue part (article), a tube on couplers, an anchor */
-export type Tool = { kind: 'select' } | { kind: 'part'; article: string } | { kind: 'tube' } | { kind: 'anchor' } | { kind: 'paste' };
+export type Tool = { kind: 'select' } | { kind: 'part'; article: string } | { kind: 'tube' } | { kind: 'anchor' } | { kind: 'ballast' } | { kind: 'paste' };
+
+/** height of a ballast as drawn, m */
+const BALLAST_H = 0.45;
+const BALLAST_COLOR = '#a16207';
 
 /** side of the wall from the point of the anchor to the pointer: left (180°) or right (0°) */
 const angleTo = (p: { x: number; z: number }, x: number) => (x < p.x ? 180 : 0);
@@ -114,6 +118,7 @@ export function DesignCanvas({
   anchorForces,
   shear = [],
   unstable = [],
+  gmin,
 }: {
   tool: Tool;
   setTool: (t: Tool) => void;
@@ -130,6 +135,8 @@ export function DesignCanvas({
   shear?: { member: number; part: string; kind: string; a: number[]; b: number[]; V0: number; V1: number; combo: string }[];
   /** parts of the mode in which the section loses its stability */
   unstable?: string[];
+  /** least weight found for the ballast without a weight, kg (null: none holds; undefined: not calculated) */
+  gmin?: number | null;
 }) {
   const fmt = useFmt();
   const dz = useDesigner();
@@ -170,6 +177,13 @@ export function DesignCanvas({
     return sideLines(designDoc(g).doc).get('_ghost') ?? [];
   }, [cand, d]);
   const tp = (tool.kind === 'tube' || tool.kind === 'anchor') && ptr ? tubePoint(d, ptr.x, ptr.z) : null;
+  const ballastGhost = tool.kind === 'ballast' && ptr ? ballastAt(d, ptr.x, ptr.z) : null;
+  /** the ballast under a point (its block as drawn) */
+  const ballastHit = (x: number, z: number) =>
+    (d.ballast ?? []).find((b) => {
+      const z0 = ballastBase(d, b);
+      return Math.abs(x - b.x) <= b.w / 2 && z >= z0 && z <= z0 + BALLAST_H;
+    });
   // pasting: the copied group by its lower left corner at the pointer, 0.25 m across and 0.5 m up (the
   // rosettes stay on the grid of the others)
   const clip = dz.clipboard;
@@ -258,6 +272,9 @@ export function DesignCanvas({
     } else if (tool.kind === 'paste') {
       if (!pasteAt) return;
       setSelected(dz.paste(pasteAt.dx, pasteAt.dz));
+    } else if (tool.kind === 'ballast') {
+      const b = ballastAt(d, x, z);
+      if (b) setSelected([dz.addBallast(b)]);
     } else if (tool.kind === 'anchor') {
       if (!anchorStart) {
         const q = tubePoint(d, x, z);
@@ -276,7 +293,7 @@ export function DesignCanvas({
         const tx = s.x + (dir * 28) / v.s;
         return z >= a.z - reachA && z <= a.z + reachA && x >= Math.min(s.x, tx) - reachA / 2 && x <= Math.max(s.x, tx) + reachA / 2 && Math.abs(x - s.x) > 4 / v.s;
       });
-      const id = an?.id ?? hit(d, x, z, Math.max(0.12, 8 / v.s))?.id;
+      const id = an?.id ?? ballastHit(x, z)?.id ?? hit(d, x, z, Math.max(0.12, 8 / v.s))?.id;
       if (!id) setSelected([]);
       else if (add) setSelected(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
       else setSelected([id]);
@@ -305,6 +322,23 @@ export function DesignCanvas({
   const partColor = (p: Placed) => {
     const e = eta?.get(p.id);
     return e !== undefined ? etaColor(e) : DESIGN_COLOR[cat(p).kind];
+  };
+  const ballastLabel = (b: DesignBallast) =>
+    b.kg !== undefined ? `G = ${fmt.num(b.kg, 0)} kg` : gmin === undefined ? 'G min = ?' : gmin === null ? `G min > ${fmt.num(51200, 0)} kg` : `G min = ${fmt.num(gmin, 0)} kg`;
+  const ballastMark = (b: DesignBallast, z0: number, label: string, on = false, ghost = false) => {
+    const x0 = X(b.x - b.w / 2);
+    const y0 = Y(z0 + BALLAST_H);
+    const w = b.w * v.s;
+    const h = BALLAST_H * v.s;
+    const color = ghost ? '#16a34a' : on ? '#d946ef' : BALLAST_COLOR;
+    return (
+      <g key={b.id || 'ghost'} data-testid={ghost ? 'designer-ballast-ghost' : `designer-ballast-${b.id}`} opacity={ghost ? 0.75 : 1}>
+        <rect x={x0} y={y0} width={w} height={h} fill={color} fillOpacity={0.12} stroke={color} strokeWidth={on ? 2.5 : 1.5} strokeDasharray={ghost ? '6 3' : undefined} />
+        <text x={x0 + w / 2} y={y0 + h / 2 + 4} textAnchor="middle" className="text-[10px] font-semibold" fill={color} stroke="#fff" strokeWidth={2.5} paintOrder="stroke" data-testid={ghost ? undefined : `designer-ballast-label-${b.id}`}>
+          {label}
+        </text>
+      </g>
+    );
   };
   // supports: jack plates and standards on the ground
   const supports = [
@@ -351,6 +385,7 @@ export function DesignCanvas({
               .map((p) => p.id),
             // anchors with their point inside
             ...d.anchors.filter((a) => inside(stds.find((q) => q.part.id === a.part)?.x ?? NaN, a.z)).map((a) => a.id),
+            ...(d.ballast ?? []).filter((b) => inside(b.x, ballastBase(d, b))).map((b) => b.id),
           ];
           setSelected(e.ctrlKey || e.shiftKey || e.metaKey ? [...new Set([...selected, ...ids])] : ids);
           setBand(null);
@@ -524,6 +559,9 @@ export function DesignCanvas({
             </g>
           );
         })}
+        {/* ballast on its ledger or bracket: its weight, or G min (to be calculated / found) */}
+        {(d.ballast ?? []).map((b) => ballastMark(b, ballastBase(d, b), ballastLabel(b), selected.includes(b.id) || selected.includes(b.part)))}
+        {ballastGhost && ballastMark({ ...ballastGhost, id: '' }, ballastBase(d, { ...ballastGhost, id: '' }), 'G', false, true)}
         {/* anchors: from the standard towards the building, in their direction */}
         {d.anchors.map((a) => {
           const s = stds.find((q) => q.part.id === a.part);
@@ -574,7 +612,9 @@ export function DesignCanvas({
               ? tubeStart
                 ? 'designer.hint.tube2'
                 : 'designer.hint.tube1'
-              : tool.kind === 'anchor'
+              : tool.kind === 'ballast'
+                ? 'designer.hint.ballast'
+                : tool.kind === 'anchor'
                 ? anchorStart
                   ? 'designer.hint.anchor2'
                   : 'designer.hint.anchor'

@@ -225,8 +225,9 @@ describe('scaffold analysis', () => {
     const opt = { ...DEFAULT_ANALYSIS, outdoor: true, qMax: 600, dhbLoad: 100e3 };
     const cb = buildCombos(m, opt);
     const L = m.user[2].members.reduce((a, x) => a + m.lengths[x.m], 0);
-    expect(L).toBeCloseTo(2, 1);
-    expect(cb.userG).toBeCloseTo(2 * 10e3 + 2e3 * L, 3);
+    // the line load acts on the whole ledger 2.0 m: on its rigid ends (wedge heads) too
+    expect(L).toBeCloseTo(1.95, 2);
+    expect(cb.userG).toBeCloseTo(2 * 10e3 + 2e3 * 2.0, 3);
     expect(cb.userQ).toBeCloseTo(2 * 6e3, 3);
     // DHB: 10 % of the load moved by the crane
     expect(cb.dhb).toBeCloseTo(10e3, 3);

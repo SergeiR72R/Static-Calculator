@@ -5,7 +5,7 @@ import { buildScaffoldModel } from '../scaffold/model';
 import { analyzeScaffoldModel, DEFAULT_ANALYSIS } from '../scaffold/analysis';
 import { ledgerZulQ } from '../scaffold/upflex';
 import { CATALOG } from './catalog';
-import { BALLAST_CHECKS, anchorAngle, ballastAt, ballastLoads, deckSpan, leastBallast, designBom, designDoc, designIssues, emptyDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, type Design, type Placed } from './design';
+import { anchorAngle, ballastAt, ballastHolds, ballastLoads, deckSpan, leastBallast, designBom, designDoc, designIssues, emptyDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, WORK_WIND, type Design, type Placed } from './design';
 
 const art = (name: string) => CATALOG.find((c) => c.name === name)!;
 let n = 0;
@@ -430,7 +430,7 @@ describe('designer: section of a PERI UP scaffold', () => {
       ['G', 'point', 4905, expect.closeTo(0.55 / 1.5, 6)],
       ['G', 'point', 4905, expect.closeTo(0.95 / 1.5, 6)],
     ]);
-    const held = (kg: number) => !solveBallast(d, kg).checks.some((c) => BALLAST_CHECKS.includes(c.check) && c.eta > 1);
+    const held = (kg: number) => ballastHolds(solveBallast(d, kg));
     // without ballast the frame overturns; G min holds it, 10 kg less does not
     expect(held(0)).toBe(false);
     const g = await leastBallast(async (kg) => held(kg));
@@ -502,8 +502,10 @@ describe('designer: section of a PERI UP scaffold', () => {
     const b = r.checks.filter((c) => c.part === middle.id && c.check === 'buckling').sort((x, y) => y.eta - x.eta)[0];
     expect(b.detail).toMatch(/L_cr = 2\.00 m/);
     expect(-b.N! / b.eta / 1.5 / 1e3).toBeCloseTo(24.6, 0);
+    // (without diagonals about half of the moment of the bracket goes into the standards as a couple;
+    // with the bracket held at both chords it is the force by hand: see below)
     expect(-b.N! / 1.5 / 1e3).toBeGreaterThan(27.87);
-    expect(-b.N! / 1.5 / 1e3).toBeLessThan(27.87 * 1.12);
+    expect(-b.N! / 1.5 / 1e3).toBeLessThan(27.87 * 1.2);
     // the left bay without diagonals: the middle standard sways at 2.32 m (held only at the base and
     // by the anchor at 4.32 m); in second order it loses its stability (the hand calculation takes
     // L_cr = 2.0 m, braced) — the forces above are those of the first order
@@ -520,7 +522,7 @@ describe('designer: section of a PERI UP scaffold', () => {
     d.anchors = [];
     d.ballast = [{ id: 'B1', part: lo.id, x: 1, w: 0.8 }];
     const held = (kg: number, o: Partial<typeof DEFAULT_ANALYSIS> = {}, keep?: (l: { id: string }) => boolean) =>
-      !solveBallast(d, kg, o, keep).checks.some((c) => BALLAST_CHECKS.includes(c.check) && c.eta > 1);
+      ballastHolds(solveBallast(d, kg, o, keep));
     // by hand about the middle base, without horizontal loads: 1.5 · (19.8 kN · 0.75 m) + 1.5 · weight
     // of the right side vs 0.9 · (3 decks 1.65 kN + scaffold left + G) · their levers: about 1.9 t
     const noH = (kg: number) => held(kg, { bows: false, sway: 0 }, (l) => !l.id.endsWith('.H'));
@@ -532,6 +534,166 @@ describe('designer: section of a PERI UP scaffold', () => {
     expect(held(3000)).toBe(true);
   });
 
+  /** forces of a section in every combination: sum of the horizontal reactions (bases and anchors), N */
+  const reactions = (d: Design, o: Partial<typeof DEFAULT_ANALYSIS> = {}) => {
+    const { doc, loads, fixings, hanging } = designDoc(d);
+    const m = buildScaffoldModel(analyzeScaffold(doc, { tol: 0.02 }), loads, [], { fixings, plane: true, planLoads: false, capByArticle: true, hanging });
+    const s = d.settings;
+    const r = analyzeScaffoldModel(m, { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? WORK_WIND : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dhbLoad: 0, spliceNoTension: s.secured === false, dirs: ['x'], calm: true, gFavW: true, keep: true, ...o });
+    const H = (name: string) => {
+      const c = r.combos.find((x) => x.name === name)!;
+      return m.bases.reduce((a, b) => a + c.reactions![b.sup], 0) + m.fixings.reduce((a, f) => a + f.sups.reduce((q, x) => q + (x.dir === 'x' ? c.reactions![x.sup] : 0), 0), 0);
+    };
+    const V = (name: string) => r.combos.find((x) => x.name === name)!.sumV;
+    return { r, H, V, weight: designBom(d).reduce((a, b) => a + (b.kg ?? 0) * b.count, 0) * 9.81 };
+  };
+
+  /** a braced bay 2.0 m wide and 4 m high, decks 2.5 m at three levels, the top one in service */
+  const tower = (o: { outdoor?: boolean; qMax?: number; bracket?: boolean; anchor?: boolean } = {}) => {
+    const d = emptyDesign();
+    d.settings.outdoor = !!o.outdoor;
+    d.settings.qMax = o.qMax ?? 0;
+    for (const x of [0, 2]) {
+      place(d, 'UJB 38-50/30', x, 0);
+      place(d, 'UVB 24', x, 0.3);
+      place(d, 'UVR-2 200', x, 1.4);
+      place(d, 'UVR-2 200', x, 3.4);
+    }
+    const deck = (work: boolean) => ({ width: 2.5, width2: 2.5, sides: 2 as const, work, cls: 3 });
+    const lo = place(d, 'UHV-2 200', 1, 0.32);
+    lo.deck = deck(false);
+    place(d, 'UHV-2 200', 1, 2.32).deck = deck(false);
+    const top = place(d, 'UHV-2 200', 1, 4.32);
+    top.deck = deck(true);
+    const br = o.bracket ? place(d, 'UCM 75 mit Zapfen', 2.4, 4.32) : undefined;
+    if (br) br.deck = deck(true);
+    if (o.anchor !== false) d.anchors.push({ id: 'A1', part: d.parts.find((p) => p.x === 0 && p.article === art('UVR-2 200').article && p.z > 2)!.id, z: 4.32, angle: 180 });
+    [0.32, 2.32].forEach((z, i) => d.parts.push({ id: `X${i}`, article: art('UBK-2 200/200').article, x: 0, z, dir: 1, side: i === 0 ? -1 : 1 } as Placed));
+    return { d, lo, top, br };
+  };
+  const LIN = { secondOrder: false, bows: false, sway: 0 };
+
+  it('sums of the loads by hand: all of the deck load arrives (rigid ledger ends too), wind and notional load as EN 12811-1', () => {
+    const { d } = tower({ outdoor: true, qMax: 600 });
+    const { H, V, weight } = reactions(d, LIN);
+    // decks 0.3 kN/m² · 2.5 m · 2.0 m at three levels, service load 2.0 kN/m² · 2.5 m · 2.0 m
+    const [G, Q] = [3 * 1500 + weight, 10000];
+    const near = (v: number, want: number) => expect(Math.abs(v / want - 1)).toBeLessThan(0.002);
+    near(V('A +x'), 1.5 * (G + Q));
+    near(V('A0 +x'), 1.5 * (G + Q));
+    // out of service: a quarter of the service load of class 3; against overturning the weight with 0.9
+    near(V('R +x'), 1.5 * (G + 0.25 * Q));
+    near(V('S +x'), 0.9 * G);
+    near(V('SA +x [–]'), 0.9 * G);
+    // a day without wind: the notional load 0.3 kN (more than 2.5 % of 10 kN) on the level in service
+    expect(Math.abs(H('A0 +x'))).toBeCloseTo(1.5 * 300, -1);
+    expect(Math.abs(H('A0 −x'))).toBeCloseTo(1.5 * 300, -1);
+    // working wind 0.2 kN/m² · 1.2: bands 0.4 m (in service) and 2 × 0.2 m over 2.5 m, and the tubes of
+    // the section t; the maximum wind 0.6 kN/m²: bands 3 × 0.2 m, the tubes 3 t
+    const t = Math.abs(H('A +x')) / 1.5 - 480;
+    expect(t).toBeGreaterThan(80);
+    expect(t).toBeLessThan(200);
+    expect(Math.abs(H('A −x'))).toBeCloseTo(Math.abs(H('A +x')), -1);
+    expect(Math.abs(H('R +x'))).toBeCloseTo(1.5 * (1080 + 3 * t), -1);
+    expect(Math.abs(H('S −x'))).toBeCloseTo(1.5 * (1080 + 3 * t), -1);
+  });
+
+  it('the notional horizontal load goes with the service load of its deck: not there in the patterns without it', () => {
+    const { d, top, br } = tower({ bracket: true });
+    // 2.5 % of (10 kN on the bay + 3.75 kN on the bracket) = 344 N, shared by the service loads
+    const lv = horizontalLoads(d).find((l) => l.notional > 0)!;
+    expect(lv.notional).toBeCloseTo(343.75, 6);
+    expect(lv.notionalBy.map((x) => [x.part.id, Math.round(x.F)])).toEqual([[top.id, 250], [br!.id, 94]]);
+    expect(designDoc(d).loads.filter((l) => l.id.endsWith('.H')).map((l) => [l.id, l.parts[0], l.case, l.when])).toEqual([
+      [`${top.id}.H`, top.id, 'Q', 'calm'],
+      [`${br!.id}.H`, br!.id, 'Q', 'calm'],
+    ]);
+    const { H } = reactions(d, LIN);
+    const lo = (name: string) => Math.abs(H(`SA +x ${name}`) - H(`SA −x ${name}`)) / 2;
+    // no service load at all: no notional load; the bracket alone in service: its share only
+    expect(lo('[–]')).toBeLessThan(1);
+    const near = (v: number, want: number) => expect(Math.abs(v / want - 1)).toBeLessThan(0.015);
+    near(lo(`[${br!.id}]`), 1.5 * 93.75);
+    near(lo(`[${top.id}]`), 1.5 * 250);
+    // the patterns: none, each deck alone, all but one, all
+    const ids = d.parts.filter((p) => p.deck).map((p) => p.id);
+    near(lo(`[${ids.join(' + ')}]`), 1.5 * 343.75);
+    near(lo(`[${ids.filter((i) => i !== top.id).join(' + ')}]`), 1.5 * 93.75);
+  });
+
+  /**
+   * The training tasks by hand take the chord forces of the bracket at their levels (the standard only
+   * in compression). An anchor at each of the two levels is that system: the forces are those by hand.
+   */
+  it('sections A-A and B with the bracket held at both chords: standard, diagonal, bases and anchors as by hand', () => {
+    const worst = (r: ReturnType<typeof solveBallast>, part: string, check: string) => r.checks.filter((c) => c.part === part && c.check === check).sort((x, y) => y.eta - x.eta)[0];
+    const second = (d: Design) => d.anchors.push({ id: 'A2', part: d.parts.find((p) => p.x === 0 && p.article === art('UVR-2 200').article && p.z < 2)!.id, z: 2.32, angle: 180 });
+    {
+      // A-A with the bottom level decked too (4 decks of 1.65 kN)
+      const { d, lo, middle } = sectionAA();
+      lo.deck = { width: 2.5, width2: 3.0, sides: 2, work: false, cls: 3 };
+      second(d);
+      const r = solveBallast(d, 0);
+      expect(r.combos.every((c) => !c.stability?.length && c.converged)).toBe(true);
+      // standard 2: N = 6.3 + 10.7 + 9.9 + 0.8 = 27.8 kN, zul. 24.6 kN: 113 % (here with the scaffold itself)
+      const b = worst(r, middle.id, 'buckling');
+      expect(-b.N! / 1.5e3).toBeGreaterThan(27.8);
+      expect(-b.N! / 1.5e3).toBeLessThan(27.8 * 1.08);
+      expect(b.eta).toBeGreaterThan(1.13);
+      expect(b.eta).toBeLessThan(1.13 * 1.08);
+      // UBK-2 150/200 in tension: 9.9 kN vertical, zul. V = 5.16 kN: 192 %
+      expect(worst(r, 'G1', 'diagonal').eta).toBeGreaterThan(1.92 * 0.95);
+      expect(worst(r, 'G1', 'diagonal').eta).toBeLessThan(1.92 * 1.03);
+      // bases A = 8.8 kN, B = 28.6 kN (decks only)
+      const [A, B] = [0, 2].map((x) => r.bases.find((q) => q.part === d.parts.find((p) => p.x === x)!.id)!.Vmax / 1.5e3);
+      expect(A).toBeGreaterThan(8.8);
+      expect(A).toBeLessThan(8.8 * 1.1);
+      expect(B).toBeGreaterThan(28.6);
+      expect(B).toBeLessThan(28.6 * 1.08);
+      // the chords: 9.9 kN · 1.5 m / 2.0 m = 7.43 kN, each in its anchor
+      for (const f of r.fixings) {
+        expect(f.F / 1.5e3).toBeGreaterThan(7.43 * 0.9);
+        expect(f.F / 1.5e3).toBeLessThan(7.43 * 1.15);
+      }
+    }
+    {
+      // task B: three levels, class 3 on the bay and on the bracket 1.5 m, its strut UBK-2 150/200 in compression
+      const d = emptyDesign();
+      d.settings.outdoor = false;
+      for (const x of [0, 2]) {
+        place(d, 'UJB 38-50/30', x, 0);
+        place(d, 'UVB 24', x, 0.3);
+        place(d, 'UVR-2 200', x, 1.4);
+        place(d, 'UVR-2 200', x, 3.4);
+      }
+      const deck = (work: boolean) => ({ width: 2.5, width2: 3.0, sides: 2 as const, work, cls: 3 });
+      place(d, 'UHV-2 200', 1, 0.32).deck = deck(false);
+      place(d, 'UHV-2 200', 1, 2.32).deck = deck(false);
+      place(d, 'UHV-2 200', 1, 4.32).deck = deck(true);
+      d.parts.push({ id: 'R1', article: art('UVR-2 100').article, x: 3.5, z: 3.94 });
+      place(d, 'UHV-2 150', 2.75, 4.32).deck = deck(true);
+      d.parts.push({ id: 'G1', article: art('UBK-2 150/200').article, x: 2, z: 2.32, dir: 1 });
+      d.anchors.push({ id: 'A1', part: d.parts.find((p) => p.x === 0 && p.article === art('UVR-2 200').article && p.z > 2)!.id, z: 4.32, angle: 180 });
+      second(d);
+      const middle = d.parts.find((p) => p.x === 2 && p.article === art('UVR-2 200').article && p.z < 2)!;
+      const r = solveBallast(d, 0);
+      expect(r.combos.every((c) => !c.stability?.length && c.converged)).toBe(true);
+      // UBK-2 in compression: 0.75 m · 2.75 m · 2.3 kN/m² = 4.7 kN, zul. 4.79 kN: 98 %
+      expect(worst(r, 'G1', 'diagonal').eta).toBeGreaterThan(0.98 * 0.93);
+      expect(worst(r, 'G1', 'diagonal').eta).toBeLessThan(0.98 * 1.03);
+      // standard: N = 16.6 kN, zul. 24.6 kN: 67 %
+      const b = worst(r, middle.id, 'buckling');
+      expect(-b.N! / 1.5e3).toBeGreaterThan(16.6);
+      expect(-b.N! / 1.5e3).toBeLessThan(16.6 * 1.08);
+      // bases A = 8.0 kN, B = 17.4 kN
+      const [A, B] = [0, 2].map((x) => r.bases.find((q) => q.part === d.parts.find((p) => p.x === x)!.id)!.Vmax / 1.5e3);
+      expect(A).toBeGreaterThan(8.0);
+      expect(A).toBeLessThan(8.0 * 1.06);
+      expect(B).toBeGreaterThan(17.4);
+      expect(B).toBeLessThan(17.4 * 1.08);
+    }
+  }, 120000);
+
   it('free-standing section with ballast on the bottom ledger: joints secured by default; contact joints open and it overturns', async () => {
     const { d, lo } = sectionAA();
     expect(d.settings.secured).toBe(true);
@@ -540,7 +702,7 @@ describe('designer: section of a PERI UP scaffold', () => {
     d.anchors = [];
     for (const [i, z] of [0.32, 2.32, 4.32].entries()) d.parts.push({ id: `X${i}`, article: '133445', x: 0, z, dir: 1, side: i === 0 ? -1 : 1 } as Placed);
     d.ballast = [{ id: 'B1', part: lo.id, x: 1, w: 0.8 }];
-    const ok = (r: ReturnType<typeof solveBallast>) => !r.checks.some((c) => BALLAST_CHECKS.includes(c.check) && c.eta > 1);
+    const ok = (r: ReturnType<typeof solveBallast>) => ballastHolds(r);
     const g = (await leastBallast(async (kg) => ok(solveBallast(d, kg))))!;
     // about 2.8 t with the pattern of the service loads (right bay loaded, left decks empty) and the wind
     expect(g).toBeGreaterThan(2400);

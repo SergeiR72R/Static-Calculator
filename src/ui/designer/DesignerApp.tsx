@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { CATALOG, DEFAULT_FAMILIES, DESIGN_KINDS, FAMILIES, byArticle, type DesignKind } from '../../designer/catalog';
-import { ANCHOR_ANGLES, BALLAST_CHECKS, WORK_WIND, anchorAngle, ballastToFind, cat, deckClass, deckSpan, designBom, designDoc, designIssues, exampleDesign, leastBallast, maxLoadClass, standards, type Placed } from '../../designer/design';
+import { ANCHOR_ANGLES, WORK_WIND, anchorAngle, ballastHolds, ballastToFind, cat, deckClass, deckSpan, designBom, designDoc, designIssues, exampleDesign, leastBallast, maxLoadClass, standards, type Placed } from '../../designer/design';
 import { useDesigner } from '../../designer/store';
 import { LOAD_CLASSES } from '../../scaffold/catalog';
 import { analyzeScaffold } from '../../scaffold/structure';
@@ -418,7 +418,7 @@ export default function DesignerApp() {
       if (ballastToFind(d).length) {
         gmin = await leastBallast(async (kg) => {
           const r = await solve(kg, () => fmt.t('designer.calc.gmin', { kg: fmt.num(kg, 0) }));
-          return !r.result.checks.some((c) => BALLAST_CHECKS.includes(c.check) && c.eta > 1);
+          return ballastHolds(r.result);
         });
       }
       const { result, notes } = await solve(gmin ?? undefined, (pr) => fmt.t('designer.calc.progress', { done: pr.done, total: pr.total }));

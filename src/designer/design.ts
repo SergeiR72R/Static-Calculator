@@ -546,6 +546,9 @@ export interface LevelLoads {
   /** notional horizontal load 2.5 % of the working load, at least 0.3 kN (EN 12811-1, 6.2.3), acting
    * without wind: indoors, and outdoors on a day without wind (combinations A0) */
   notional: number;
+  /** the notional load by the working parts of the level (shares of their working loads): it acts with
+   * the working load of its part */
+  notionalBy: { part: Placed; F: number }[];
   /** maximum wind on the level out of service, N: band of 0.2 m over the field width */
   windMax: number;
 }
@@ -574,6 +577,7 @@ export function horizontalLoads(d: Design): LevelLoads[] {
       on: ps.reduce((a, c) => (len(c) > len(a) ? c : a)),
       windWork,
       notional,
+      notionalBy: working.map((p) => ({ part: p, F: Q > 0 ? (notional * deckLoad(d, p) * deckSpan(p) * len(p)) / Q : notional / working.length })),
       windMax: d.settings.outdoor ? WIND_CF * d.settings.qMax * 0.2 * b : 0,
     };
   });
@@ -654,12 +658,15 @@ export function ballastLoads(d: Design, kgMissing?: number): UserLoad[] {
 export const ballastToFind = (d: Design) => (d.ballast ?? []).filter((b) => b.kg === undefined);
 
 /**
- * checks the ballast has to make pass: no base has to hold the section down (overturning) — in every
- * combination, with the combinations SA of the stability in service (permanent loads γ = 0.9, the
- * service loads where they overturn). A loss of stability of the frame (no bracing) is no matter of
- * the ballast: more weight makes it worse.
+ * What the ballast has to make pass: the section does not overturn — in every combination, with the
+ * combinations SA of the stability in service (permanent loads γ = 0.9, the service loads where they
+ * overturn), no base has to hold it down (`uplift`), none lifts off, and lifting off leaves no
+ * mechanism (`unstable`). A loss of stability of the frame (no bracing) is no matter of the ballast:
+ * more weight makes it worse.
  */
-export const BALLAST_CHECKS = ['uplift'];
+export const BALLAST_CHECKS = ['uplift', 'unstable'];
+export const ballastHolds = (r: { checks: { check: string; eta: number }[]; bases: { lifted?: boolean }[] }) =>
+  !r.checks.some((c) => BALLAST_CHECKS.includes(c.check) && c.eta > 1) && !r.bases.some((b) => b.lifted);
 
 /**
  * Least weight (multiple of `step`) for which `ok` holds, searched by doubling and halving: 0 when no
@@ -772,11 +779,12 @@ export function designDoc(d: Design, kgMissing?: number): DesignDoc {
   // decked part
   for (const lv of horizontalLoads(d)) {
     const L = Math.max(Math.abs(ends(lv.on)[2] - ends(lv.on)[0]), 0.1);
-    const put = (key: string, cs: 'G' | 'Q', when: 'wind' | 'calm' | 'rest', F: number) => {
-      if (F > 0) loads.push({ id: `${lv.on.id}.${key}`, name: `${key} ${lv.on.id}`, case: cs, kind: 'line', value: F / L, at: 0.5, parts: [lv.on.id], dir: 'x', when });
+    const put = (key: string, cs: 'G' | 'Q', when: 'wind' | 'calm' | 'rest', F: number, on = lv.on, len = L) => {
+      if (F > 0) loads.push({ id: `${on.id}.${key}`, name: `${key} ${on.id}`, case: cs, kind: 'line', value: F / len, at: 0.5, parts: [on.id], dir: 'x', when });
     };
     put('wind', 'G', 'wind', lv.windWork);
-    put('H', 'Q', 'calm', lv.notional);
+    // the notional load along each working part: it goes with the working load of that part
+    for (const h of lv.notionalBy) put('H', 'Q', 'calm', h.F, h.part, Math.max(Math.abs(ends(h.part)[2] - ends(h.part)[0]), 0.1));
     put('windMax', 'G', 'rest', lv.windMax);
   }
   const stdById = new Map(standards(d).map((s) => [s.part.id, s]));

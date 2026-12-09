@@ -1867,6 +1867,17 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
     fm.forEach((m, k) => {
       if (!ids.has(mm[k].part) || m.truss || mm[k].link || mm[k].floating) return;
       user[li].members.push({ m: k, q: l.value });
+      // the load along the part from axis to axis: its rigid ends (heads at the standards) carry
+      // theirs to the node
+      const a = nodes[m.i];
+      const b = nodes[m.j];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1;
+      [m.i, m.j].forEach((node, e) => {
+        const o = m.ends?.[e]?.offset;
+        if (!o) return;
+        const along = Math.abs((o[0] * (b[0] - a[0]) + o[1] * (b[1] - a[1]) + o[2] * (b[2] - a[2])) / L);
+        if (along > 1e-6) user[li].nodal.push({ node, F: l.value * along });
+      });
       found.add(mm[k].part);
     });
     for (const id of l.parts) if (!found.has(id)) note('userLoadIgnored', id, { name: l.name });

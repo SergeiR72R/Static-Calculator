@@ -469,17 +469,22 @@ export function buildLoadCases(model: ScaffoldModel, opt: AnalysisOptions) {
   let userQ = 0;
   /** vertical loads of the user acting in service, by the parts they lie on (patterns of SA) */
   const uEach: { name: string; g: Loads3; q: Loads3 }[] = [];
+  /** horizontal service loads of the user by the part they belong to (they act with its vertical ones) */
+  const uhEach: { name: string; when: (typeof W)[number]; i: number; ld: Loads3 }[] = [];
   for (const u of model.user ?? []) {
     const when = u.when ?? 'all';
     if (u.dir) {
       const i = u.dir === 'x' ? 0 : 1;
       const v = u.vec ?? (i === 0 ? [1, 0] : [0, 1]);
-      const ld = uh[when][u.case][i];
-      for (const p of u.nodal) {
-        ld.nodal[p.node * 6] += p.F * v[0];
-        ld.nodal[p.node * 6 + 1] += p.F * v[1];
+      const own = u.case === 'Q' && when !== 'rest' ? emptyLoads3(frame) : null;
+      if (own) uhEach.push({ name: u.load.replace(/\.[^.]*$/, ''), when, i, ld: own });
+      for (const ld of own ? [uh[when][u.case][i], own] : [uh[when][u.case][i]]) {
+        for (const p of u.nodal) {
+          ld.nodal[p.node * 6] += p.F * v[0];
+          ld.nodal[p.node * 6 + 1] += p.F * v[1];
+        }
+        for (const l of u.members) ld.member.push({ m: l.m, q: [l.q * v[0], l.q * v[1], 0] });
       }
-      for (const l of u.members) ld.member.push({ m: l.m, q: [l.q * v[0], l.q * v[1], 0] });
       continue;
     }
     const ld = u.case === 'G' ? ugw[when] : uqw[when];
@@ -523,7 +528,14 @@ export function buildLoadCases(model: ScaffoldModel, opt: AnalysisOptions) {
     }
     return w;
   };
-  return { g, q, s, ug, uq, ugw, uqw, uEach, userH, wind, notional, dhb, dhbForce, level, totalG, totalQ, userG, userQ };
+  /** the horizontal service loads of the parts named, in the direction d, for the cases of `whens` */
+  const userHOf = (names: Set<string>, d: V3, whens: readonly (typeof W)[number][]): Loads3 => {
+    const w = emptyLoads3(frame);
+    const i = d[0] !== 0 ? 0 : 1;
+    for (const h of uhEach) if (h.i === i && names.has(h.name) && whens.includes(h.when)) addScaled(w, h.ld, Math.sign(d[i]));
+    return w;
+  };
+  return { g, q, s, ug, uq, ugw, uqw, uEach, userH, userHOf, wind, notional, dhb, dhbForce, level, totalG, totalQ, userG, userQ };
 }
 
 /** combinations of EN 12811-1 (working and out of service), γ_F = 1.5, with sway imperfection */
@@ -581,10 +593,14 @@ export function buildCombos(model: ScaffoldModel, opt: AnalysisOptions): { combo
       else if (!lc.dhbForce) addScaled(c, lc.notional(d), GAMMA_F);
       if (lc.dhbForce && (opt.dhbDir ?? 'xy').includes(d[0] !== 0 ? 'x' : 'y')) addScaled(c, lc.dhb(d), GAMMA_F);
       if (psi) addScaled(c, swayOf(v, psi, d, model), 1);
-      for (const w of ['all', 'work', wind ? 'wind' : 'calm'] as const) {
+      const whens = ['all', 'work', wind ? 'wind' : 'calm'] as const;
+      for (const w of whens) {
         addScaled(c, lc.userH('G', d, w), GAMMA_F);
         addScaled(c, lc.userH('Q', d, w), GAMMA_F);
       }
+      // the horizontal service loads of the parts without their service load: not there either
+      const off = new Set(items.filter((_, i) => !(mask & (1 << i))).map((it) => it.name));
+      addScaled(c, lc.userHOf(off, d, whens), -GAMMA_F);
       const on = items.filter((_, i) => mask & (1 << i)).map((it) => it.name);
       combos.push({ name: `${name} ${dn} [${on.length ? on.join(' + ') : '–'}]`, loads: c, dir: d });
     };
@@ -758,7 +774,9 @@ function solveCombo(fr: Frame3, model: ScaffoldModel, loads0: Loads3, secondOrde
       }
     } catch (e) {
       if (e instanceof NearlyFreeError) throw e;
-      if (e instanceof FrameError3 && e.kind === 'displacement') throw new NearlyFreeError([e.node * 6 + e.dof]);
+      // moved out of all bounds: in first order a nearly free degree of freedom; with the axial forces
+      // of the second order the system gives way (handled below as the loss of stability it is)
+      if (e instanceof FrameError3 && e.kind === 'displacement' && !(secondOrder && Ns)) throw new NearlyFreeError([e.node * 6 + e.dof]);
       // the bases lifted off in the last step left a mechanism: back to the bases of the step before,
       // no more lifting off (the tension left is reported); without such a step all bases two-sided
       if (e instanceof FrameError3 && !noLift && supActive.some((x) => !x)) {
@@ -774,7 +792,7 @@ function solveCombo(fr: Frame3, model: ScaffoldModel, loads0: Loads3, secondOrde
       }
       // not positive definite with the axial forces: the system loses its stability (second order).
       // Where it gives way is kept; the combination goes on in first order.
-      if (e instanceof FrameError3 && e.kind === 'pivot' && secondOrder && Ns) {
+      if (e instanceof FrameError3 && secondOrder && Ns) {
         stability = { node: e.node, mode: e.mode, N: Ns };
         secondOrder = false;
         Ns = null;

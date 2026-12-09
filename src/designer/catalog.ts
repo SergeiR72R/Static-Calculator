@@ -73,7 +73,7 @@ const part = (article: string, name: string, kind: DesignKind, L: number, family
 
 /**
  * Series of the catalogue; `gen`: generation of PERI UP (2: the "-2" parts with the 8 mm rosette and
- * the newer ledgers). By default the designer shows the first generation (and the parts without one).
+ * the newer ledgers). By default the designer shows the second generation (and the parts without one).
  */
 export const FAMILIES: { id: string; kind: DesignKind; gen?: 1 | 2 }[] = [
   { id: 'UVR', kind: 'standard', gen: 1 },
@@ -95,7 +95,7 @@ export const FAMILIES: { id: string; kind: DesignKind; gen?: 1 | 2 }[] = [
   { id: 'spigot', kind: 'spigot' },
   { id: 'UEV', kind: 'clamp' },
 ];
-export const DEFAULT_FAMILIES = FAMILIES.filter((f) => f.gen !== 2).map((f) => f.id);
+export const DEFAULT_FAMILIES = FAMILIES.filter((f) => f.gen !== 1).map((f) => f.id);
 
 const std = (rows: [string, number][], prefix: string, spigot: boolean) =>
   rows.map(([a, cm]) => part(a, `${prefix} ${cm}`, 'standard', cm / 100, prefix, { rosettes: rosAt(cm / 100), spigot }));

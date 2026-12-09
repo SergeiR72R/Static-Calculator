@@ -18,19 +18,24 @@ test('designer: a frame built from catalogue parts snaps together, is loaded, an
   await page.goto('/');
   await page.getByTestId('mode-designer').click();
   await expect(page.getByTestId('designer-app')).toBeVisible();
-  // catalogue with the parts of PERI UP: name, article, weight
+  // catalogue with the parts of PERI UP: name, article, weight; the second generation by default
+  await expect(page.getByTestId('designer-cat-132234')).toContainText('Vertikalstiel UVR-2 200');
+  await page.getByTestId('designer-search').fill('UH-2 75');
+  await expect(page.getByTestId('designer-cat-132213')).toBeVisible();
+  await page.getByTestId('designer-search').fill('');
+  // the first generation when chosen in the settings
+  await expect(page.getByTestId('designer-cat-100009')).toHaveCount(0);
+  await page.getByTestId('designer-families-toggle').click();
+  await page.getByTestId('designer-family-UVR').check();
   await expect(page.getByTestId('designer-cat-100009')).toContainText('Vertikalstiel UVR 200');
   await expect(page.getByTestId('designer-cat-100009')).toContainText('100009 · 10,00 kg');
+  await page.getByTestId('designer-families-reset').click();
+  await expect(page.getByTestId('designer-cat-100009')).toHaveCount(0);
+  // (this section is built from the first generation)
+  for (const f of ['UVR', 'UH', 'UBK']) await page.getByTestId(`designer-family-${f}`).check();
   await page.getByTestId('designer-search').fill('UH 75');
   await expect(page.getByTestId('designer-cat-114629')).toBeVisible();
   await page.getByTestId('designer-search').fill('');
-  // first generation by default; the second when chosen in the settings
-  await expect(page.getByTestId('designer-cat-132234')).toHaveCount(0);
-  await page.getByTestId('designer-families-toggle').click();
-  await page.getByTestId('designer-family-UVR-2').check();
-  await expect(page.getByTestId('designer-cat-132234')).toContainText('Vertikalstiel UVR-2 200');
-  await page.getByTestId('designer-families-reset').click();
-  await expect(page.getByTestId('designer-cat-132234')).toHaveCount(0);
   await expect(page.getByTestId('designer-issue-noStandards')).toBeVisible();
   await expect(page.getByTestId('designer-run')).toBeDisabled();
 

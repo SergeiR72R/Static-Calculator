@@ -4,8 +4,8 @@ import { analyzeScaffold } from '../scaffold/structure';
 import { buildScaffoldModel } from '../scaffold/model';
 import { analyzeScaffoldModel, DEFAULT_ANALYSIS } from '../scaffold/analysis';
 import { ledgerZulQ } from '../scaffold/upflex';
-import { CATALOG } from './catalog';
-import { anchorAngle, ballastAt, ballastHolds, ballastLoads, deckSpan, leastBallast, designBom, designDoc, designIssues, emptyDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, WORK_WIND, newDeck, withSides, type Design, type Placed } from './design';
+import { CATALOG, DEFAULT_FAMILIES, FAMILIES } from './catalog';
+import { anchorAngle, ballastAt, ballastHolds, ballastLoads, deckSpan, leastBallast, designBom, designDoc, designIssues, emptyDesign, exampleDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, WORK_WIND, newDeck, withSides, type Design, type Placed } from './design';
 
 const art = (name: string) => CATALOG.find((c) => c.name === name)!;
 let n = 0;
@@ -878,6 +878,16 @@ describe('designer: section of a PERI UP scaffold', () => {
     expect(Math.abs(s.V0)).toBeLessThan(V * 1.1);
     expect(Math.sign(s.V0)).toBe(-Math.sign(s.V1));
     expect(r.shear!.some((x) => x.kind === 'standard')).toBe(true);
+  });
+
+  it('the catalogue shows the second generation by default (and the parts without a generation); the example is built from it', () => {
+    const gen = (id: string) => FAMILIES.find((f) => f.id === id)!.gen;
+    expect(DEFAULT_FAMILIES.some((f) => gen(f) === 1)).toBe(false);
+    expect(FAMILIES.filter((f) => f.gen === 2).every((f) => DEFAULT_FAMILIES.includes(f.id))).toBe(true);
+    expect(FAMILIES.filter((f) => !f.gen).every((f) => DEFAULT_FAMILIES.includes(f.id))).toBe(true);
+    const ex = exampleDesign();
+    expect(ex.parts.every((p) => DEFAULT_FAMILIES.includes(CATALOG.find((c) => c.article === p.article)!.family))).toBe(true);
+    expect(designIssues(ex).filter((i) => i.severity === 'error')).toEqual([]);
   });
 
   it('parts list of the section', () => {

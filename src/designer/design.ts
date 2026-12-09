@@ -857,17 +857,17 @@ export function exampleDesign(): Design {
   for (const x of [0, 0.75]) {
     place('UJB 38-50/30', x, 0);
     place('UVB 24', x, 0.3);
-    place('UVR 200', x, 1.4);
-    place('UVR 200', x, 3.4);
+    place('UVR-2 200', x, 1.4);
+    place('UVR-2 200', x, 3.4);
   }
   const levels = [...new Set(rosettes(d).map((r) => r.z))].sort((a, b) => a - b);
   const l2 = levels.find((v) => v > 1.9)!;
   const l4 = levels.find((v) => v > 3.9)!;
-  for (const z of [levels[0], l2, l4]) place('UH 75 Plus', 0.375, z);
+  for (const z of [levels[0], l2, l4]) place('UH-2 75', 0.375, z);
   for (const p of d.parts) if (p.deck && p.z > 1) p.deck.work = p.z === l4;
   place('UCM 50 mit Zapfen', -0.25, l2);
   place('UCM 50 mit Zapfen', -0.25, l4);
-  const inner = d.parts.filter((p) => p.x === 0 && p.article === '100009');
+  const inner = d.parts.filter((p) => p.x === 0 && p.article === '132234');
   d.anchors.push({ id: 'A1', part: inner.find((p) => p.z < 2)!.id, z: l2 });
   d.anchors.push({ id: 'A2', part: inner.find((p) => p.z > 2)!.id, z: l4 });
   return d;

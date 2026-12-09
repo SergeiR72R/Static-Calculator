@@ -122,6 +122,12 @@ function loadView(): DesignView {
 
 function loadFamilies(): string[] {
   try {
+    // the second generation became the default: a choice saved before that is replaced by it once
+    if (!storage.get(`${FAM_KEY}.gen2`)) {
+      storage.set(`${FAM_KEY}.gen2`, '1');
+      storage.set(FAM_KEY, JSON.stringify(DEFAULT_FAMILIES));
+      return [...DEFAULT_FAMILIES];
+    }
     const f = JSON.parse(storage.get(FAM_KEY) ?? 'null') as string[] | null;
     if (Array.isArray(f)) {
       // series added to the catalogue later: shown once (the clamp rosettes UEV)

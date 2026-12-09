@@ -161,10 +161,12 @@ export function DesignCanvas({
   const { lines, stds, ros } = useMemo(() => ({ lines: sideLines(designDoc(d).doc), stds: standards(d), ros: rosettes(d) }), [d]);
   const part = tool.kind === 'part' ? byArticle.get(tool.article) : undefined;
   const reach = Math.max(0.6, 30 / v.s);
-  const cand: Candidate | null = useMemo(() => (part && ptr ? snap(d, part, ptr.x, ptr.z, reach) : null), [d, part, ptr, reach]);
+  const ledgerFree = !!dz.view.ledgerFree;
+  const snapOpts = useMemo(() => ({ ledgerFree }), [ledgerFree]);
+  const cand: Candidate | null = useMemo(() => (part && ptr ? snap(d, part, ptr.x, ptr.z, reach, snapOpts) : null), [d, part, ptr, reach, snapOpts]);
   const ghost = useMemo(() => {
     if (!cand) return [];
-    const g: Design = { ...d, parts: [{ ...cand.part, id: '_ghost' }], anchors: [] };
+    const g: Design = { ...d, parts: [{ ...cand.part, id: '_ghost' }, ...(cand.extra ?? []).map((p) => ({ ...p, id: '_ghost' }))], anchors: [] };
     return sideLines(designDoc(g).doc).get('_ghost') ?? [];
   }, [cand, d]);
   const tp = (tool.kind === 'tube' || tool.kind === 'anchor') && ptr ? tubePoint(d, ptr.x, ptr.z) : null;
@@ -240,9 +242,9 @@ export function DesignCanvas({
   const click = (x: number, z: number, add: boolean) => {
     if (tool.kind === 'part') {
       // the snap at the point of the click (not the one drawn: the pointer may not have been redrawn yet)
-      const c = part ? snap(d, part, x, z, reach) : null;
+      const c = part ? snap(d, part, x, z, reach, snapOpts) : null;
       if (!c?.ok) return;
-      const id = dz.addPart(c.part);
+      const [id] = c.extra?.length ? dz.addParts([c.part, ...c.extra]) : [dz.addPart(c.part)];
       setSelected([id]);
     } else if (tool.kind === 'tube') {
       const q = tubePoint(d, x, z);
@@ -560,7 +562,11 @@ export function DesignCanvas({
           tool.kind === 'part'
             ? part && !cand
               ? 'designer.hint.noSnap'
-              : 'designer.hint.part'
+              : cand && !cand.ok && cand.why
+                ? `designer.why.${cand.why}`
+                : cand?.extra?.length
+                  ? 'designer.hint.clamps'
+                  : 'designer.hint.part'
             : tool.kind === 'paste'
               ? 'designer.hint.paste'
               : tool.kind === 'tube'
@@ -574,7 +580,13 @@ export function DesignCanvas({
                 : 'designer.hint.select',
         )}
       </div>
-      <div className="absolute end-2 top-2 flex gap-1">
+      <div className="absolute end-2 top-2 flex items-center gap-1">
+        {part?.kind === 'ledger' && (
+          <label className="flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200" title={fmt.t('designer.ledgerFreeHint')}>
+            <input type="checkbox" checked={ledgerFree} onChange={(e) => dz.setView({ ledgerFree: e.target.checked })} data-testid="designer-ledger-free" />
+            {fmt.t('designer.ledgerFree')}
+          </label>
+        )}
         <button type="button" className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200" onClick={() => setView(null)} data-testid="designer-fit">
           {fmt.t('designer.fit')}
         </button>

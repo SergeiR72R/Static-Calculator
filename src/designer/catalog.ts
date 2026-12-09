@@ -8,9 +8,9 @@
 import type { PartGeom, V3 } from '../scaffold/pericad';
 import { findPart } from '../scaffold/weights';
 
-export type DesignKind = 'jack' | 'base' | 'standard' | 'ledger' | 'bracket' | 'diagonal' | 'ubl' | 'tube' | 'spigot';
+export type DesignKind = 'jack' | 'base' | 'standard' | 'ledger' | 'clamp' | 'bracket' | 'diagonal' | 'ubl' | 'tube' | 'spigot';
 
-export const DESIGN_KINDS: DesignKind[] = ['standard', 'base', 'jack', 'ledger', 'bracket', 'diagonal', 'ubl', 'tube', 'spigot'];
+export const DESIGN_KINDS: DesignKind[] = ['standard', 'base', 'jack', 'ledger', 'clamp', 'bracket', 'diagonal', 'ubl', 'tube', 'spigot'];
 
 export interface CatalogPart {
   /** article number of PERI */
@@ -53,6 +53,10 @@ const UBK_HEAD = 0.083;
 /** ledger diagonal: its ends on the ledgers 12.5 cm from the standards, on the top of the ledger tube */
 const UBL_END = 0.125;
 export const UBL_DZ = 0.03;
+/** clamp rosette UEV 180°: article; least distance of its centre from another rosette on the standard and
+ * from the ends of the tube, m */
+export const CLAMP_ARTICLE = '116306';
+export const CLAMP_CLEAR = 0.1;
 /** a standard on a spigot (bracket, ledger spigot): its bottom above the rosette / the ledger */
 export const ON_SPIGOT = 0.12;
 
@@ -89,6 +93,7 @@ export const FAMILIES: { id: string; kind: DesignKind; gen?: 1 | 2 }[] = [
   { id: 'UBL-2', kind: 'ubl', gen: 2 },
   { id: 'tube', kind: 'tube' },
   { id: 'spigot', kind: 'spigot' },
+  { id: 'UEV', kind: 'clamp' },
 ];
 export const DEFAULT_FAMILIES = FAMILIES.filter((f) => f.gen !== 2).map((f) => f.id);
 
@@ -314,6 +319,8 @@ export const CATALOG: CatalogPart[] = [
   ),
   // scaffold tubes on couplers RA 48/48 (any length between two standards)
   part('026415', 'Gerüstrohr Ø 48,3', 'tube', 0, 'tube'),
+  // clamp rosette: a rosette clamped on a standard at any height (a ledger off the rosettes)
+  part(CLAMP_ARTICLE, 'UEV 180°', 'clamp', 0, 'UEV'),
   // spigots on a ledger: a standard stands on the ledger
   part('130681', 'UH-Zapfen-2', 'spigot', 0, 'spigot'),
   part('130684', 'UHA-2 Halb m. Zapfen', 'spigot', 0, 'spigot'),
@@ -383,6 +390,9 @@ export function partGeom(p: CatalogPart, L = p.L): PartGeom {
       return { lines: [[v(0, 0, 0), v(L, 0, 0)]], rosettes: [] };
     case 'spigot':
       return { lines: [[v(0, 0, 0.03), v(0, 0, ON_SPIGOT)]], rosettes: [] };
+    case 'clamp':
+      // centred on the axis of the standard (as the PERI CAD block)
+      return { lines: [[v(-0.09, -0.065, 0), v(0.09, 0.065, 0)]], rosettes: [] };
   }
 }
 

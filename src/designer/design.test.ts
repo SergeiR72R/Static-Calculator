@@ -3,7 +3,7 @@ import { analyzeScaffold } from '../scaffold/structure';
 import { buildScaffoldModel } from '../scaffold/model';
 import { analyzeScaffoldModel, DEFAULT_ANALYSIS } from '../scaffold/analysis';
 import { CATALOG } from './catalog';
-import { anchorAngle, designBom, designDoc, designIssues, emptyDesign, hangingStandards, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, type Design, type Placed } from './design';
+import { anchorAngle, designBom, designDoc, designIssues, emptyDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, type Design, type Placed } from './design';
 
 const art = (name: string) => CATALOG.find((c) => c.name === name)!;
 let n = 0;
@@ -248,6 +248,46 @@ describe('designer: section of a PERI UP scaffold', () => {
     place(e, 'UVB 24', 2.5, 0.3);
     const hi = place(e, 'UVR 300', 4, 4);
     expect(hi.z + 0.38 - (top.z + 0.38)).toBeCloseTo(Math.round((hi.z - top.z) / 0.5) * 0.5, 6);
+  });
+
+  it('ledgers off the rosettes: magnetic to rosettes by default, clamp rosettes UEV 180° where a standard has none', () => {
+    const d = emptyDesign();
+    // columns on different grids: rosettes 0.32 + k·0.5 at x = 0; 0.58 + k·0.5 at x = 1.5 and 3.0;
+    // 0.38 + k·0.5 at x = −1.5
+    place(d, 'UJB 38-50/30', 0, 0);
+    place(d, 'UVB 24', 0, 0.3);
+    place(d, 'UVR 200', 0, 1.4);
+    place(d, 'UVR 200', 0, 3.4);
+    const A = art('UVR 300').article;
+    d.parts.push({ id: 'B1', article: A, x: 1.5, z: 0.2 }, { id: 'C1', article: A, x: 3, z: 0.2 }, { id: 'E1', article: A, x: -1.5, z: 0 });
+    const L = art('UH 150 Plus');
+    // by default the ledger goes only into rosettes of equal height: none between x = 0 and 1.5
+    expect(snap(d, L, 0.75, 1.82)).toBeNull();
+    // off the rosettes: at the rosette of the left standard, a clamp rosette on the right one
+    const one = snap(d, L, 0.75, 1.84, 0.6, { ledgerFree: true })!;
+    expect(one).toMatchObject({ ok: true, part: { x: 0, z: 1.82 } });
+    expect(one.extra).toEqual([{ article: '116306', x: 1.5, z: 1.82, auto: true }]);
+    // magnetic: 12 cm from the rosette still at it
+    expect(snap(d, L, 0.75, 1.94, 0.6, { ledgerFree: true })?.part.z).toBe(1.82);
+    // between the rosettes of both: clamp rosettes at both ends (5 cm steps)
+    const two = snap(d, L, 2.25, 1.83, 0.6, { ledgerFree: true })!;
+    expect(two).toMatchObject({ ok: true, part: { x: 1.5, z: 1.85 } });
+    expect(two.extra?.map((p) => p.x)).toEqual([1.5, 3]);
+    // a clamp rosette 6 cm from a rosette of the standard: not possible
+    expect(snap(d, L, -0.75, 1.84, 0.6, { ledgerFree: true })).toMatchObject({ ok: false, why: 'clampNear' });
+    // set: the clamp rosettes are rosettes of their standards (diagonals, brackets snap to them)
+    let k = 0;
+    for (const p of [one.part, ...one.extra!]) d.parts.push({ ...p, id: `F${++k}` });
+    expect(rosettes(d).some((r) => r.x === 1.5 && r.z === 1.82)).toBe(true);
+    // the analysis takes the clamp rosette as a rosette: the ledger is held at both ends
+    const { doc, loads, fixings } = designDoc(d);
+    const m = buildScaffoldModel(analyzeScaffold(doc), loads, [], { fixings, plane: true });
+    expect(m.notes.filter((x) => /ledgerLoose|ledgerNoRosette/.test(x.key))).toEqual([]);
+    // in the parts list
+    expect(designBom(d).find((b) => b.article === '116306')?.count).toBe(1);
+    // removed with its ledger
+    expect(orphanClamps(d)).toEqual([]);
+    expect(orphanClamps({ ...d, parts: d.parts.filter((p) => p.id !== 'F1') })).toEqual(['F2']);
   });
 
   it('UBL: a ledger diagonal sits on two ledgers of a bay and is held by them in the analysis', () => {

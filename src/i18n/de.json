@@ -1691,7 +1691,8 @@
       "diagonal": "Diagonalen",
       "tube": "Rohre und Kupplungen",
       "spigot": "Zapfen auf Riegel",
-      "ubl": "Riegeldiagonalen (UBL)"
+      "ubl": "Riegeldiagonalen (UBL)",
+      "clamp": "Klemmrosetten"
     },
     "hint": {
       "part": "Klick – Teil an der gezeigten Stelle setzen. Esc – Werkzeug verlassen.",
@@ -1701,7 +1702,8 @@
       "anchor": "Anker: Punkt am Stiel anklicken, dann zeigen, auf welcher Seite die Wand ist.",
       "select": "Klick – Teil wählen, Rahmen mit der linken Taste – mehrere, rechte Taste – Zeichnung verschieben. Strg+C / Strg+V – kopieren und einfügen.",
       "paste": "Einfügen: die Gruppe folgt dem Zeiger (0,25 m, in der Höhe 0,5 m – Rosetten im Raster). Klick – setzen, mehrmals möglich; Esc – beenden.",
-      "anchor2": "Anker: Zeiger zur Wand führen – links vom Stiel (Wand links) oder rechts (Wand rechts); Klick – setzen, Esc – abbrechen."
+      "anchor2": "Anker: Zeiger zur Wand führen – links vom Stiel (Wand links) oder rechts (Wand rechts); Klick – setzen, Esc – abbrechen.",
+      "clamps": "Klick setzt den Riegel; wo keine Rosette ist, wird eine Klemmrosette UEV 180° gesetzt (mit dem Riegel angezeigt)."
     },
     "issue": {
       "noStandards": "Mindestens einen Stiel setzen.",
@@ -1739,7 +1741,13 @@
     "classShort": "LK {n}",
     "unstable": "Der Schnitt verliert seine Stabilität (Schwanken): Diagonalen oder Anker setzen",
     "classNew": "Lastklasse neuer Beläge",
-    "comboLegend": "A — Arbeitsbetrieb: im Freien mit Arbeitswind 0,2 kN/m², im Gebäude mit der horizontalen Ersatzlast. A0 — Arbeitsbetrieb im Freien bei Windstille (horizontale Ersatzlast statt Wind). R — außer Betrieb mit maximalem Wind, S — Standsicherheit (ständige Lasten γ = 0,9). ±x — Richtung von Wind und Schiefstellung."
+    "comboLegend": "A — Arbeitsbetrieb: im Freien mit Arbeitswind 0,2 kN/m², im Gebäude mit der horizontalen Ersatzlast. A0 — Arbeitsbetrieb im Freien bei Windstille (horizontale Ersatzlast statt Wind). R — außer Betrieb mit maximalem Wind, S — Standsicherheit (ständige Lasten γ = 0,9). ±x — Richtung von Wind und Schiefstellung.",
+    "ledgerFree": "Riegel ohne Rosette",
+    "ledgerFreeHint": "Der Riegel wird zwischen zwei Stielen im Abstand seiner Länge in beliebiger Höhe gesetzt; wo der Stiel keine Rosette hat, wird eine Klemmrosette UEV 180° gesetzt.",
+    "why": {
+      "clampNear": "Hier passt keine Klemmrosette: näher als 10 cm an einer Rosette des Stiels. Riegel an die Rosette oder weiter davon weg setzen.",
+      "clampEnd": "Hier passt keine Klemmrosette: näher als 10 cm am Ende des Stielrohrs (oder ein Basisstiel)."
+    }
   },
   "tent": {
     "auto": "aus Zeichnung",

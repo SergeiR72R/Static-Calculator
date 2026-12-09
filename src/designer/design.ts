@@ -6,7 +6,7 @@
 import type { PartGeom, ScaffoldDoc, ScaffoldPart, V3 } from '../scaffold/pericad';
 import type { UserFixing, UserLoad } from '../scaffold/userLoads';
 import { LOAD_CLASSES } from '../scaffold/catalog';
-import { CATALOG, COUPLER, HEAD, ON_SPIGOT, SPIGOT, UBL_DZ, UVB_H, byArticle, partGeom, tubeArticle, type CatalogPart } from './catalog';
+import { CATALOG, CLAMP_ARTICLE, CLAMP_CLEAR, COUPLER, HEAD, ON_SPIGOT, SPIGOT, UBL_DZ, UVB_H, byArticle, partGeom, tubeArticle, type CatalogPart } from './catalog';
 
 export interface Placed {
   id: string;
@@ -30,6 +30,8 @@ export interface Placed {
   z2?: number;
   /** jack: base plate to the bottom of the standard on it, m */
   ext?: number;
+  /** clamp rosette set with a ledger (removed with the last part on it) */
+  auto?: boolean;
   /** ledger / bracket: decks on it */
   deck?: { width: number; work: boolean; /** load class EN 12811-1 of this deck (kept with it; without: the class of the settings) */ cls?: number };
 }
@@ -102,12 +104,31 @@ export interface StandardInfo {
 }
 
 export function standards(d: Design): StandardInfo[] {
+  // clamp rosettes UEV: rosettes of the standard they are clamped on
+  const clamps = d.parts.filter((p) => cat(p)?.kind === 'clamp');
   return d.parts
     .filter((p) => cat(p)?.kind === 'standard' || cat(p)?.kind === 'base')
     .map((p) => {
       const c = cat(p);
-      return { part: p, x: p.x, z0: p.z, z1: r3(p.z + c.L), rosettes: (c.rosettes ?? []).map((r) => r3(p.z + r)), spigot: !!c.spigot };
+      const z0 = p.z;
+      const z1 = r3(p.z + c.L);
+      const own = (c.rosettes ?? []).map((r) => r3(p.z + r));
+      const clamped = clamps.filter((q) => near(q.x, p.x, 0.02) && q.z > z0 + 0.01 && q.z < z1 - 0.01).map((q) => r3(q.z));
+      const rosettes = clamped.length ? [...new Set([...own, ...clamped])].sort((a, b) => a - b) : own;
+      return { part: p, x: p.x, z0, z1, rosettes, spigot: !!c.spigot };
     });
+}
+
+/** clamp rosettes set with ledgers that no ledger, bracket or diagonal uses any more */
+export function orphanClamps(d: Design): string[] {
+  const used = (x: number, z: number) =>
+    d.parts.some((p) => {
+      const k = cat(p)?.kind;
+      if (k !== 'ledger' && k !== 'bracket' && k !== 'diagonal') return false;
+      const [x0, z0, x1, z1] = ends(p);
+      return (near(x0, x) && near(z0, z)) || (k !== 'bracket' && near(x1, x) && near(z1, z));
+    });
+  return d.parts.filter((p) => p.auto && cat(p)?.kind === 'clamp' && !used(p.x, p.z)).map((p) => p.id);
 }
 
 /** all rosettes of the section: (x, z) and their standard */
@@ -154,6 +175,8 @@ export function ends(p: Placed): [number, number, number, number] {
       return [p.x, p.z, p.x2 ?? p.x, p.z2 ?? p.z];
     case 'spigot':
       return [p.x, p.z, p.x, p.z + ON_SPIGOT];
+    case 'clamp':
+      return [p.x - 0.09, p.z, p.x + 0.09, p.z];
   }
 }
 
@@ -165,7 +188,17 @@ export interface Candidate {
   d: number;
   /** the placement is possible (false: shown in red with the reason) */
   ok: boolean;
+  /** why not (key of designer.why) */
   why?: string;
+  /** parts set with it: clamp rosettes UEV at the ends of a ledger off the rosettes */
+  extra?: Omit<Placed, 'id'>[];
+}
+
+/** options of the snapping */
+export interface SnapOptions {
+  /** ledgers between two standards a ledger length apart at any height: an end without a rosette gets a
+   * clamp rosette UEV */
+  ledgerFree?: boolean;
 }
 
 const segDist = (px: number, pz: number, [ax, az, bx, bz]: [number, number, number, number]) => {
@@ -210,11 +243,56 @@ function gridX(d: Design, px: number): number {
   return r3(ref + Math.round((px - ref) / 0.25) * 0.25);
 }
 
+/** a free ledger snaps to the rosettes within this distance of the pointer, m (they are 0.5 m apart) */
+const ROS_MAGNET = 0.15;
+
+/**
+ * Ledgers between two standards a ledger length apart, at any height where both have their tube: at a
+ * rosette near the pointer (magnetic: ROS_MAGNET, both ends in rosettes first), else in 5 cm steps. An end without a rosette at that
+ * height gets a clamp rosette UEV 180° (not closer than 10 cm to another rosette or to the end of the
+ * tube).
+ */
+function freeLedgers(d: Design, c: CatalogPart, px: number, pz: number): Candidate[] {
+  const out: Candidate[] = [];
+  const stds = standards(d);
+  for (const a of stds)
+    for (const b of stds) {
+      if (!near(b.x, a.x + c.L)) continue;
+      const lo = Math.max(a.z0, b.z0);
+      const hi = Math.min(a.z1, b.z1);
+      if (hi - lo < 0.1) continue;
+      // magnetic to the rosettes: a height with rosettes at both ends near the pointer first, then a
+      // rosette of either standard (within ROS_MAGNET), else in 5 cm steps between them
+      const ros = [...a.rosettes, ...b.rosettes].filter((r) => r > lo && r < hi && Math.abs(r - pz) <= ROS_MAGNET);
+      const both = ros.filter((r) => a.rosettes.some((q) => near(q, r)) && b.rosettes.some((q) => near(q, r)));
+      const pick = (list: number[]) => list.reduce<number | null>((m, r) => (m === null || Math.abs(r - pz) < Math.abs(m - pz) ? r : m), null);
+      const nr = pick(both) ?? pick(ros);
+      const z = nr ?? r3(Math.min(Math.max(Math.round(pz / 0.05) * 0.05, lo + CLAMP_CLEAR), hi - CLAMP_CLEAR));
+      if (d.parts.some((p) => cat(p)?.kind === 'ledger' && near(p.x, a.x) && near(p.z, z) && near(cat(p).L, c.L))) continue;
+      const extra: Omit<Placed, 'id'>[] = [];
+      let why: string | undefined;
+      for (const s of [a, b]) {
+        if (s.rosettes.some((r) => near(r, z))) continue;
+        if (cat(s.part).kind !== 'standard' || z < s.z0 + CLAMP_CLEAR - 1e-6 || z > s.z1 - CLAMP_CLEAR + 1e-6) why ??= 'clampEnd';
+        else if (s.rosettes.some((r) => Math.abs(r - z) < CLAMP_CLEAR - 1e-6)) why ??= 'clampNear';
+        extra.push({ article: CLAMP_ARTICLE, x: s.x, z, auto: true });
+      }
+      out.push({
+        part: { article: c.article, x: a.x, z, deck: { width: d.settings.field, work: false, cls: d.settings.loadClass } },
+        d: segDist(px, pz, [a.x, z, b.x, z]),
+        ok: !why,
+        ...(why ? { why } : {}),
+        ...(extra.length ? { extra } : {}),
+      });
+    }
+  return out;
+}
+
 /**
  * Where a catalogue part goes for the pointer at (px, pz): the nearest snap of its kind, or null.
  * `reach`: largest distance from the pointer, m.
  */
-export function snap(d: Design, c: CatalogPart, px: number, pz: number, reach = 0.6): Candidate | null {
+export function snap(d: Design, c: CatalogPart, px: number, pz: number, reach = 0.6, opts: SnapOptions = {}): Candidate | null {
   const cands: Candidate[] = [];
   const stds = standards(d);
   const occupied = (x: number, z: number) => stds.some((s) => near(s.x, x, 0.02) && s.z0 < z + 0.01 && s.z0 > z - 0.01);
@@ -243,7 +321,24 @@ export function snap(d: Design, c: CatalogPart, px: number, pz: number, reach = 
       cands.push({ part: { article: c.article, x: gridX(d, px), z: 0, ext: 0.2 }, d: reach * 0.95, ok: true });
       break;
     }
+    case 'clamp': {
+      // on a standard at the pointer (5 cm steps), clear of its rosettes and of the ends of its tube
+      for (const s of stds) {
+        if (cat(s.part).kind !== 'standard') continue;
+        const lo = s.z0 + CLAMP_CLEAR;
+        const hi = s.z1 - CLAMP_CLEAR;
+        if (hi < lo) continue;
+        const z = r3(Math.min(Math.max(Math.round(pz / 0.05) * 0.05, lo), hi));
+        const clash = s.rosettes.some((r) => Math.abs(r - z) < CLAMP_CLEAR - 1e-6);
+        cands.push({ part: { article: c.article, x: s.x, z }, d: Math.hypot(px - s.x, pz - z), ok: !clash, ...(clash ? { why: 'clampNear' } : {}) });
+      }
+      break;
+    }
     case 'ledger': {
+      if (opts.ledgerFree) {
+        cands.push(...freeLedgers(d, c, px, pz));
+        break;
+      }
       const ros = rosettes(d);
       for (const r of ros) {
         const other = ros.find((q) => near(q.x, r.x + c.L) && near(q.z, r.z));
@@ -494,6 +589,9 @@ export function designDoc(d: Design): DesignDoc {
         add(p.id, c, (p.dir ?? 1) > 0 ? mat(ROT_X, [p.x + HEAD.ubl, 0, p.z + UBL_DZ]) : mat(ROT_NX, [p.x + c.L - HEAD.ubl, 0, p.z + UBL_DZ]));
         break;
       case 'spigot':
+        add(p.id, c, mat(ROT_X, [p.x, 0, p.z]));
+        break;
+      case 'clamp':
         add(p.id, c, mat(ROT_X, [p.x, 0, p.z]));
         break;
       case 'tube': {

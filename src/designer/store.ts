@@ -7,7 +7,7 @@ import { storage } from '../state/persist';
 import type { ScaffoldResult } from '../scaffold/analysis';
 import type { ModelNote } from '../scaffold/model';
 import { DEFAULT_FAMILIES, FAMILIES } from './catalog';
-import { DEFAULT_SETTINGS, emptyDesign, type Design, type DesignAnchor, type DesignSettings, type Placed } from './design';
+import { DEFAULT_SETTINGS, emptyDesign, orphanClamps, type Design, type DesignAnchor, type DesignSettings, type Placed } from './design';
 
 const KEY = 'balken.designer';
 const FAM_KEY = 'balken.designer.families';
@@ -23,8 +23,10 @@ export interface DesignView {
   reactions: boolean;
   /** shear force diagrams of the ledgers, brackets and standards */
   shear: boolean;
+  /** ledgers set between two standards at any height (clamp rosettes UEV where there is no rosette) */
+  ledgerFree?: boolean;
 }
-export const DEFAULT_VIEW: DesignView = { points: 'all', threshold: 0.5, reactions: true, shear: true };
+export const DEFAULT_VIEW: DesignView = { points: 'all', threshold: 0.5, reactions: true, shear: true, ledgerFree: false };
 const UNDO = 100;
 
 export interface DesignRun {
@@ -52,6 +54,8 @@ interface DesignerState {
   /** change the section (one step of the undo history) */
   edit: (f: (d: Design) => Design) => void;
   addPart: (p: Omit<Placed, 'id'>) => string;
+  /** several parts in one step of the history (a ledger with its clamp rosettes); their ids */
+  addParts: (ps: Omit<Placed, 'id'>[]) => string[];
   updatePart: (id: string, patch: Partial<Placed>) => void;
   removeParts: (ids: string[]) => void;
   addAnchor: (a: Omit<DesignAnchor, 'id'>) => void;
@@ -101,7 +105,12 @@ function loadView(): DesignView {
 function loadFamilies(): string[] {
   try {
     const f = JSON.parse(storage.get(FAM_KEY) ?? 'null') as string[] | null;
-    if (Array.isArray(f)) return f.filter((x) => FAMILIES.some((y) => y.id === x));
+    if (Array.isArray(f)) {
+      // series added to the catalogue later: shown once (the clamp rosettes UEV)
+      const added = ['UEV'].filter((x) => !f.includes(x) && !storage.get(`${FAM_KEY}.${x}`));
+      for (const x of added) storage.set(`${FAM_KEY}.${x}`, '1');
+      return [...f, ...added].filter((x) => FAMILIES.some((y) => y.id === x));
+    }
   } catch {
     /* ignore */
   }
@@ -183,14 +192,29 @@ export const useDesigner = create<DesignerState>()((set, get) => ({
     get().edit((d) => ({ ...d, parts: [...d.parts, { ...p, id }] }));
     return id;
   },
+  addParts: (ps) => {
+    const ids = get().design.parts.map((x) => x.id);
+    const out = ps.map(() => {
+      const id = nextId(ids, 'D');
+      ids.push(id);
+      return id;
+    });
+    get().edit((d) => ({ ...d, parts: [...d.parts, ...ps.map((p, i) => ({ ...p, id: out[i] }))] }));
+    return out;
+  },
   updatePart: (id, patch) => get().edit((d) => ({ ...d, parts: d.parts.map((p) => (p.id === id ? { ...p, ...patch } : p)) })),
   removeParts: (ids) =>
-    get().edit((d) => ({
-      ...d,
-      parts: d.parts.filter((p) => !ids.includes(p.id)),
-      // anchors selected themselves or on a removed standard
-      anchors: d.anchors.filter((a) => !ids.includes(a.part) && !ids.includes(a.id)),
-    })),
+    get().edit((d) => {
+      const left = { ...d, parts: d.parts.filter((p) => !ids.includes(p.id)) };
+      // clamp rosettes set with a ledger go with the last part on them
+      const orphans = orphanClamps(left);
+      return {
+        ...left,
+        parts: orphans.length ? left.parts.filter((p) => !orphans.includes(p.id)) : left.parts,
+        // anchors selected themselves or on a removed standard
+        anchors: d.anchors.filter((a) => !ids.includes(a.part) && !ids.includes(a.id)),
+      };
+    }),
   addAnchor: (a) =>
     get().edit((d) => ({
       ...d,

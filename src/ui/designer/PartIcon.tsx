@@ -14,6 +14,7 @@ export const DESIGN_COLOR: Record<DesignKind, string> = {
   ubl: '#9333ea',
   tube: KIND_COLOR.tube,
   spigot: '#0891b2',
+  clamp: '#0d9488',
 };
 
 const EDGE = '#475569';
@@ -182,6 +183,18 @@ function DrawnIcon({ part, size }: { part: CatalogPart; size: number }) {
           {tubeH(6, 58, 30, 5)}
           {coupler(14, 30)}
           {coupler(50, 30)}
+        </>
+      );
+      break;
+    case 'clamp':
+      // a rosette clamped on a standard: the half shells with their bolt and nut
+      body = (
+        <>
+          {tubeV(32, 4, 60, 6)}
+          {rosette(32, 32, 0)}
+          <rect x={26} y={34} width={12} height={7} rx={1.5} fill="#94a3b8" stroke={EDGE} strokeWidth={0.5} />
+          <rect x={38} y={35.5} width={9} height={3} rx={0.8} fill="#cbd5e1" stroke={EDGE} strokeWidth={0.4} />
+          <rect x={46} y={34} width={3} height={6} rx={0.6} fill="#64748b" stroke={EDGE} strokeWidth={0.4} />
         </>
       );
       break;

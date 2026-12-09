@@ -1691,7 +1691,8 @@
       "diagonal": "Diagonals",
       "tube": "Tubes and couplers",
       "spigot": "Spigots on a ledger",
-      "ubl": "Ledger diagonals (UBL)"
+      "ubl": "Ledger diagonals (UBL)",
+      "clamp": "Clamp rosettes"
     },
     "hint": {
       "part": "Click – place the part where shown. Esc – leave the tool.",
@@ -1701,7 +1702,8 @@
       "anchor": "Anchor: click a point on a standard, then show on which side the wall is.",
       "select": "Click – select a part, band with the left button – several, right button – pan the drawing. Ctrl+C / Ctrl+V – copy and paste.",
       "paste": "Paste: the group follows the pointer (0.25 m, in height 0.5 m – rosettes on the grid). Click – place, several times; Esc – leave.",
-      "anchor2": "Anchor: move the pointer to the wall – left of the standard (wall on the left) or right (wall on the right); click – place, Esc – cancel."
+      "anchor2": "Anchor: move the pointer to the wall – left of the standard (wall on the left) or right (wall on the right); click – place, Esc – cancel.",
+      "clamps": "Click to set the ledger; where there is no rosette a clamp rosette UEV 180° is set (shown with the ledger)."
     },
     "issue": {
       "noStandards": "Place at least one standard.",
@@ -1739,7 +1741,13 @@
     "classShort": "LC {n}",
     "unstable": "The section loses its stability (sway): add diagonals or anchors",
     "classNew": "Load class of new decks",
-    "comboLegend": "A — in service: outdoors with the working wind 0.2 kN/m², indoors with the notional horizontal load. A0 — in service outdoors on a day without wind (notional horizontal load instead of the wind). R — out of service with the maximum wind, S — stability (permanent loads γ = 0.9). ±x — direction of the wind and the sway."
+    "comboLegend": "A — in service: outdoors with the working wind 0.2 kN/m², indoors with the notional horizontal load. A0 — in service outdoors on a day without wind (notional horizontal load instead of the wind). R — out of service with the maximum wind, S — stability (permanent loads γ = 0.9). ±x — direction of the wind and the sway.",
+    "ledgerFree": "Ledger off rosettes",
+    "ledgerFreeHint": "The ledger goes between two standards its length apart at any height; where a standard has no rosette a clamp rosette UEV 180° is set.",
+    "why": {
+      "clampNear": "No room for a clamp rosette here: closer than 10 cm to a rosette of the standard. Move the ledger to the rosette or further from it.",
+      "clampEnd": "No room for a clamp rosette here: closer than 10 cm to the end of the standard tube (or a base standard)."
+    }
   },
   "tent": {
     "auto": "from drawing",

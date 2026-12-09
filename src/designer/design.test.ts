@@ -214,6 +214,42 @@ describe('designer: section of a PERI UP scaffold', () => {
     expect(Math.abs(k - Math.round(k))).toBeLessThan(1e-6);
   });
 
+  it('a free standard beside a column: its rosettes on the levels of the column at its height, never off the grid', () => {
+    const onGrid = (d: Design, x: number, z0: number, first = 0.38) =>
+      rosettes(d)
+        .filter((r) => r.x === x)
+        .map((r) => r.z)
+        .some((z) => Math.abs((z0 + first - z) / 0.5 - Math.round((z0 + first - z) / 0.5)) < 1e-6);
+    // column on a jack of 0.2 m and UVB 24: rosettes 0.32 + k · 0.5
+    const d = emptyDesign();
+    place(d, 'UJB 38-50/30', 0, 0);
+    place(d, 'UVB 24', 0, 0.3);
+    place(d, 'UVR 200', 0, 1.4);
+    place(d, 'UVR 200', 0, 3.4);
+    // near the ground: not pressed to z = 0 off the grid (0.38 ≠ 0.32) but up to 0.44
+    const low = place(d, 'UVR 300', 1.5, 0.6);
+    expect(low.z).toBeCloseTo(0.44, 3);
+    expect(onGrid(d, 0, low.z)).toBe(true);
+    // a ledger joins them
+    expect(snap(d, art('UH 150 Plus'), 0.75, 0.82)?.part).toMatchObject({ x: 0, z: 0.82 });
+    // a jack under it as far as it goes (0.3 m; the standard 0.44 m up wants a base standard)
+    expect(place(d, 'UJB 38-50/30', 1.5, 0.3)).toMatchObject({ ext: 0.3 });
+    // a base standard beside the column on the grid, its jack down to the ground
+    const b = place(d, 'UVB 24', -1.5, 0.3);
+    expect(b.z).toBeCloseTo(0.2, 3);
+    expect(place(d, 'UJB 38-50/30', -1.5, 0.1)).toMatchObject({ z: 0, ext: 0.2 });
+
+    // a column of standards on another grid at the same x (built from the top): the standard at the
+    // height of the new one is the reference
+    const e = emptyDesign();
+    const top = place(e, 'UVR 200', 2.5, 4);
+    expect(top.z).toBeCloseTo(3, 3);
+    place(e, 'UJB 38-50/30', 2.5, 0);
+    place(e, 'UVB 24', 2.5, 0.3);
+    const hi = place(e, 'UVR 300', 4, 4);
+    expect(hi.z + 0.38 - (top.z + 0.38)).toBeCloseTo(Math.round((hi.z - top.z) / 0.5) * 0.5, 6);
+  });
+
   it('UBL: a ledger diagonal sits on two ledgers of a bay and is held by them in the analysis', () => {
     const d = emptyDesign();
     d.settings.outdoor = false;

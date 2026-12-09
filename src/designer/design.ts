@@ -176,15 +176,29 @@ const segDist = (px: number, pz: number, [ax, az, bx, bz]: [number, number, numb
   return Math.hypot(px - ax - t * dx, pz - az - t * dz);
 };
 
-/** rosette grid of the section: the heights of the rosettes repeat every 0.5 m */
-function gridZ(d: Design, z: number, first: number, px: number): number {
+/**
+ * Rosette grid of the section: the heights of the rosettes repeat every 0.5 m. The bottom of a new
+ * standard (length L, first rosette `first` above its bottom, pointer at x = px, bottom about z) such
+ * that its rosettes lie on the levels of the standard it will be joined to: the nearest one across, and
+ * of those (a column of several, columns on jacks of different extension) the one at its height. Never
+ * below the ground: then the lowest position on the grid above it (a standard off the grid takes no
+ * ledger).
+ */
+function gridZ(d: Design, z: number, first: number, px: number, L = 0): number {
   const stds = standards(d).filter((s) => s.rosettes.length);
   if (!stds.length) return Math.max(0, Math.round(z / 0.05) * 0.05);
-  // bottom such that the rosettes of the new standard lie on the levels of the nearest standard (its
-  // top rosette: UVB 49 has one more 0.25 m below the grid)
-  const near1 = stds.reduce((a, b) => (Math.abs(b.x - px) < Math.abs(a.x - px) ? b : a));
+  // vertical gap between the new standard and another one (0 where they overlap)
+  const gap = (s: StandardInfo) => Math.max(0, s.z0 - (z + L), z - s.z1);
+  const near1 = stds.reduce((a, b) => {
+    const dx = Math.abs(b.x - px) - Math.abs(a.x - px);
+    if (Math.abs(dx) > 0.01) return dx < 0 ? b : a;
+    return gap(b) < gap(a) ? b : a;
+  });
+  // its top rosette (UVB 49 has one more 0.25 m below the grid)
   const ref = near1.rosettes[near1.rosettes.length - 1] - first;
-  return r3(ref + Math.round((z - ref) / 0.5) * 0.5);
+  let k = Math.round((z - ref) / 0.5);
+  while (ref + k * 0.5 < -1e-6) k++;
+  return r3(ref + k * 0.5);
 }
 
 /** x of a new standard or jack: 0.25 m steps from the nearest standard or jack (the system lengths of the
@@ -214,15 +228,16 @@ export function snap(d: Design, c: CatalogPart, px: number, pz: number, reach = 
       }
       // free: on the rosette grid of the others, 0.25 m steps from them (lengths of the ledgers)
       const x = gridX(d, px);
-      const z = gridZ(d, pz - c.L / 2, c.kind === 'base' ? (c.rosettes?.[c.rosettes.length - 1] ?? 0.12) : first, px);
-      cands.push({ part: { article: c.article, x: r3(x), z: Math.max(z, 0) }, d: reach * 0.95, ok: true });
+      const z = gridZ(d, pz - c.L / 2, c.kind === 'base' ? (c.rosettes?.[c.rosettes.length - 1] ?? 0.12) : first, px, c.L);
+      cands.push({ part: { article: c.article, x: r3(x), z }, d: reach * 0.95, ok: true });
       break;
     }
     case 'jack': {
       // under a standard that stands on nothing, else free on the ground
       for (const s of stds) {
         if (seats(d).some((q) => near(q.x, s.x, 0.02) && near(q.z, s.z0, 0.02))) continue;
-        const ext = Math.min(Math.max(s.z0 - Math.max(0, s.z0 - 0.2), 0.05), c.ext ?? 0.3);
+        // down to the ground where the spindle reaches it, else as far as it goes
+        const ext = Math.min(Math.max(s.z0, 0.05), c.ext ?? 0.3);
         cands.push({ part: { article: c.article, x: s.x, z: r3(s.z0 - ext), ext: r3(ext) }, d: Math.hypot(px - s.x, pz - s.z0), ok: true });
       }
       cands.push({ part: { article: c.article, x: gridX(d, px), z: 0, ext: 0.2 }, d: reach * 0.95, ok: true });

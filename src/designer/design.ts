@@ -33,7 +33,17 @@ export interface Placed {
   /** clamp rosette set with a ledger (removed with the last part on it) */
   auto?: boolean;
   /** ledger / bracket: decks on it */
-  deck?: { width: number; work: boolean; /** load class EN 12811-1 of this deck (kept with it; without: the class of the settings) */ cls?: number };
+  deck?: {
+    /** field width (length of the decks across the section), m */
+    width: number;
+    work: boolean;
+    /** load class EN 12811-1 of this deck (kept with it; without: the class of the settings) */
+    cls?: number;
+    /** decks on both sides of the part (default) or on one side only (end frame of a row) */
+    sides?: 1 | 2;
+    /** both sides: field width on the other side, m (without: the same as width) */
+    width2?: number;
+  };
 }
 
 export interface DesignAnchor {
@@ -482,6 +492,15 @@ export function designIssues(d: Design): DesignIssue[] {
 /** working load of the deck of a part, N/m² (its own load class, else that of the settings) */
 export const deckClass = (d: Design, p: Placed) => p.deck?.cls ?? d.settings.loadClass;
 export const deckLoad = (d: Design, p: Placed) => (LOAD_CLASSES[deckClass(d, p)] ?? 2) * 1e3;
+/**
+ * Width of decks a part carries, m: each deck spans between the ledgers of two frames and puts half of
+ * itself on each, so decks on both sides give half of each field, decks on one side half of one field.
+ */
+export const deckSpan = (p: Placed) => {
+  if (!p.deck) return 0;
+  const w = Math.max(p.deck.width, 0);
+  return p.deck.sides === 1 ? w / 2 : (w + Math.max(p.deck.width2 ?? w, 0)) / 2;
+};
 
 /** velocity pressure of the working wind (EN 12811-1, 6.2.7.4.2), N/m², and the force coefficient */
 export const WORK_WIND = 200;
@@ -508,16 +527,16 @@ export interface LevelLoads {
 export function horizontalLoads(d: Design): LevelLoads[] {
   const levels: Placed[][] = [];
   for (const p of d.parts) {
-    if (!p.deck || p.deck.width <= 0) continue;
+    if (deckSpan(p) <= 0) continue;
     const l = levels.find((x) => Math.abs(x[0].z - p.z) < 0.3);
     if (l) l.push(p);
     else levels.push([p]);
   }
   const len = (p: Placed) => Math.abs(ends(p)[2] - ends(p)[0]);
   return levels.map((ps) => {
-    const b = Math.max(...ps.map((p) => p.deck!.width));
+    const b = Math.max(...ps.map(deckSpan));
     const working = ps.filter((p) => p.deck!.work);
-    const Q = working.reduce((s, p) => s + deckLoad(d, p) * p.deck!.width * len(p), 0);
+    const Q = working.reduce((s, p) => s + deckLoad(d, p) * deckSpan(p) * len(p), 0);
     const notional = working.length ? Math.max(0.025 * Q, 300) : 0;
     const windWork = d.settings.outdoor ? WIND_CF * WORK_WIND * (working.length ? 0.4 : 0.2) * b : 0;
     return {
@@ -615,9 +634,10 @@ export function designDoc(d: Design): DesignDoc {
   // ledger / bracket)
   const loads: UserLoad[] = [];
   for (const p of d.parts) {
-    if (!p.deck || p.deck.width <= 0) continue;
-    loads.push({ id: `${p.id}.g`, name: `G ${p.id}`, case: 'G', kind: 'line', value: d.settings.g * p.deck.width, at: 0.5, parts: [p.id] });
-    if (p.deck.work) loads.push({ id: `${p.id}.q`, name: `Q ${p.id}`, case: 'Q', kind: 'line', value: deckLoad(d, p) * p.deck.width, at: 0.5, parts: [p.id] });
+    const w = deckSpan(p);
+    if (!p.deck || w <= 0) continue;
+    loads.push({ id: `${p.id}.g`, name: `G ${p.id}`, case: 'G', kind: 'line', value: d.settings.g * w, at: 0.5, parts: [p.id] });
+    if (p.deck.work) loads.push({ id: `${p.id}.q`, name: `Q ${p.id}`, case: 'Q', kind: 'line', value: deckLoad(d, p) * w, at: 0.5, parts: [p.id] });
   }
   // horizontal loads of each decked level, in the direction of each combination, along its longest
   // decked part

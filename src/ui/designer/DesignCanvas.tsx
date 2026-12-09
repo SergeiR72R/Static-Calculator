@@ -397,7 +397,8 @@ export function DesignCanvas({
                         {fmt.t('designer.classShort', { n: deckClass(d, p) })} ·{' '}
                       </tspan>
                     )}
-                    b = {fmt.num(p.deck!.width, 2)} m
+                    b = {fmt.num(p.deck!.width, 2)} | {p.deck!.sides === 1 ? '–' : fmt.num(p.deck!.width2 ?? p.deck!.width, 2)} m
+                    <title>{fmt.t(p.deck!.sides === 1 ? 'designer.props.sidesOne' : 'designer.props.sidesBoth')}</title>
                   </text>
                 )}
               </g>

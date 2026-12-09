@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { CATALOG, DEFAULT_FAMILIES, DESIGN_KINDS, FAMILIES, byArticle, type DesignKind } from '../../designer/catalog';
-import { ANCHOR_ANGLES, WORK_WIND, anchorAngle, cat, deckClass, designBom, designDoc, designIssues, exampleDesign, maxLoadClass, standards } from '../../designer/design';
+import { ANCHOR_ANGLES, WORK_WIND, anchorAngle, cat, deckClass, deckSpan, designBom, designDoc, designIssues, exampleDesign, maxLoadClass, standards, type Placed } from '../../designer/design';
 import { useDesigner } from '../../designer/store';
 import { LOAD_CLASSES } from '../../scaffold/catalog';
 import { analyzeScaffold } from '../../scaffold/structure';
@@ -133,7 +133,7 @@ function Properties({ selected, setSelected }: { selected: string[]; setSelected
   const c = cat(p);
   const decked = parts.filter((x) => cat(x).kind === 'ledger' || cat(x).kind === 'bracket');
   const all = (f: (x: (typeof parts)[number]) => boolean) => decked.length > 0 && decked.every(f);
-  const setDeck = (patch: Partial<{ width: number; work: boolean; cls: number }> | null) =>
+  const setDeck = (patch: Partial<NonNullable<Placed['deck']>> | null) =>
     dz.edit((dd) => ({
       ...dd,
       parts: dd.parts.map((x) => (selected.includes(x.id) && (cat(x).kind === 'ledger' || cat(x).kind === 'bracket') ? { ...x, deck: patch === null ? undefined : { width: x.deck?.width ?? dd.settings.field, work: x.deck?.work ?? false, cls: x.deck?.cls ?? dd.settings.loadClass, ...patch } } : x)),
@@ -174,7 +174,31 @@ function Properties({ selected, setSelected }: { selected: string[]; setSelected
           <CheckField checked={all((x) => !!x.deck)} onChange={(v) => setDeck(v ? {} : null)} label={fmt.t('designer.props.deck')} help="designer.deck" testId="designer-deck" />
           {all((x) => !!x.deck) && (
             <>
+              <SelectField
+                label={fmt.t('designer.props.sides')}
+                help="designer.sides"
+                value={all((x) => x.deck?.sides === 1) ? '1' : '2'}
+                testId="designer-deck-sides"
+                options={[
+                  { value: '2', label: fmt.t('designer.props.sidesBoth') },
+                  { value: '1', label: fmt.t('designer.props.sidesOne') },
+                ]}
+                onChange={(v) => setDeck({ sides: v === '1' ? 1 : 2 })}
+              />
               <NumberField label={fmt.t('designer.props.width')} q="length" value={p.deck?.width ?? d.settings.field} onChange={(v) => setDeck({ width: Math.max(0, v) })} help="designer.width" testId="designer-width" />
+              {!all((x) => x.deck?.sides === 1) && (
+                <NumberField
+                  label={fmt.t('designer.props.width2')}
+                  q="length"
+                  value={p.deck?.width2 ?? p.deck?.width ?? d.settings.field}
+                  onChange={(v) => setDeck({ width2: Math.max(0, v) })}
+                  help="designer.width2"
+                  testId="designer-width2"
+                />
+              )}
+              <p className="num text-slate-500" data-testid="designer-deck-span">
+                {fmt.t('designer.props.span', { b: fmt.q(deckSpan(p), 'length') })}
+              </p>
               <CheckField checked={all((x) => !!x.deck?.work)} onChange={(v) => setDeck({ work: v })} label={fmt.t('designer.props.work')} help="designer.work" testId="designer-work" />
               <SelectField
                 label={fmt.t('designer.props.deckClass')}

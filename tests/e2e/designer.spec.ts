@@ -87,7 +87,20 @@ test('designer: a frame built from catalogue parts snaps together, is loaded, an
   await expect(page.getByTestId('designer-deck')).toBeChecked();
   await page.getByTestId('designer-width').fill('3');
   await page.getByTestId('designer-work').check();
-  await expect(page.getByTestId('designer-deck-D7')).toContainText('b = 3,00 m');
+  // decks on both sides: the field on the other side the same unless given
+  await expect(page.getByTestId('designer-deck-D7')).toContainText('b = 3,00 | 3,00 m');
+  await expect(page.getByTestId('designer-deck-span')).toContainText('3');
+  await page.getByTestId('designer-width2').fill('2');
+  await expect(page.getByTestId('designer-deck-D7')).toContainText('b = 3,00 | 2,00 m');
+  await expect(page.getByTestId('designer-deck-span')).toContainText('2,5');
+  // the end frame: decks on one side only
+  await page.getByTestId('designer-deck-sides').selectOption('1');
+  await expect(page.getByTestId('designer-width2')).toHaveCount(0);
+  await expect(page.getByTestId('designer-deck-D7')).toContainText('b = 3,00 | – m');
+  await expect(page.getByTestId('designer-deck-span')).toContainText('1,5');
+  await page.getByTestId('designer-deck-sides').selectOption('2');
+  await page.getByTestId('designer-width2').fill('3');
+  await expect(page.getByTestId('designer-deck-D7')).toContainText('b = 3,00 | 3,00 m');
   // its own load class, written at the arrows of the load
   await expect(page.getByTestId('designer-deck-label-D7')).toContainText('кл. 3');
   await page.getByTestId('designer-deck-class').selectOption('4');

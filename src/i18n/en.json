@@ -1557,9 +1557,9 @@
         "effect": "On – load from the field width on the part: self weight of the deck and, if ticked, the working load of the load class. Off – no load from a deck."
       },
       "width": {
-        "what": "Field width of the deck across the section – length of the decks between this section and the neighbouring ones.",
-        "why": "In a row of equal fields the section carries half a field on each side, one field in all.",
-        "effect": "Load on the ledger or bracket = load per m² × field width, kN/m along the part. Wider field – larger load."
+        "what": "Width of the deck field across the section — the length of the decks between this section and the neighbouring frame.",
+        "why": "A deck spanning one field gives half of its load to the ledger of this frame.",
+        "effect": "Load on the ledger or bracket = load per m² × load width, kN/m along the part. A wider field gives a larger load."
       },
       "work": {
         "what": "The working load of the load class acts on this deck.",
@@ -1620,6 +1620,16 @@
         "what": "Load class a new deck gets.",
         "why": "Usually a scaffold has one class – so it need not be entered each time.",
         "effect": "Only for new decks: a placed deck keeps its own class, changed in the properties of the part."
+      },
+      "sides": {
+        "what": "Whether decks lie on both sides of the ledger or bracket (a frame inside a row of fields) or on one side only (the end frame of a row).",
+        "why": "Each deck rests on the ledgers of two neighbouring frames and gives each half of its load. On both sides the ledger collects half of two fields, on one side half of one field.",
+        "effect": "Load width = (field 1 + field 2) / 2 on both sides, or field / 2 on one side. Self weight, working load and wind of the level are multiplied by it."
+      },
+      "width2": {
+        "what": "Width of the deck field on the other side of the frame when it differs from the first one (e.g. a 2.57 m field on one side and 3.07 m on the other).",
+        "why": "The ledger collects half of each of the two fields.",
+        "effect": "Load width = (field width + field width on the other side) / 2."
       }
     },
     "tent": {
@@ -1672,7 +1682,12 @@
       "anchorsMany": "Anchors selected: {n}",
       "anchorOn": "on the standard {std}, z = {z}",
       "backSide": "double (other side of the rosette)",
-      "deckClass": "Load class of this deck"
+      "deckClass": "Load class of this deck",
+      "sides": "Decks on the part",
+      "sidesBoth": "on both sides",
+      "sidesOne": "on one side (end frame)",
+      "width2": "Field width on the other side",
+      "span": "Load width: {b}"
     },
     "settings": "Loads and conditions",
     "name": "Name of the section",

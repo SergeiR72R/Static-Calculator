@@ -3,7 +3,7 @@ import { analyzeScaffold } from '../scaffold/structure';
 import { buildScaffoldModel } from '../scaffold/model';
 import { analyzeScaffoldModel, DEFAULT_ANALYSIS } from '../scaffold/analysis';
 import { CATALOG } from './catalog';
-import { anchorAngle, designBom, designDoc, designIssues, emptyDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, type Design, type Placed } from './design';
+import { anchorAngle, deckSpan, designBom, designDoc, designIssues, emptyDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, type Design, type Placed } from './design';
 
 const art = (name: string) => CATALOG.find((c) => c.name === name)!;
 let n = 0;
@@ -389,6 +389,26 @@ describe('designer: section of a PERI UP scaffold', () => {
     expect(maxLoadClass(d)).toBe(4);
     // a new deck takes the class of the settings
     expect(snap(d, art('UCM 50 mit Zapfen'), 1.8, up.z)?.part.deck).toMatchObject({ cls: 6 });
+  });
+
+  it('decks on both sides of a ledger: half of each field; on one side: half of one field', () => {
+    const { d, up } = portal('UH 150 Plus', { cls: 3, b: 2.5 });
+    const load = (c: 'g' | 'q') => designDoc(d).loads.find((l) => l.id === `${up.id}.${c}`)!.value;
+    const level = () => horizontalLoads(d).find((h) => Math.abs(h.z - up.z) < 0.01)!;
+    // without sides given: both sides, fields of the same width (as before)
+    expect(deckSpan(up)).toBeCloseTo(2.5, 9);
+    expect(load('q')).toBeCloseTo(2000 * 2.5, 6);
+    const notional = level().notional;
+    up.deck!.sides = 2;
+    up.deck!.width2 = 3.07;
+    expect(deckSpan(up)).toBeCloseTo((2.5 + 3.07) / 2, 9);
+    expect(load('g')).toBeCloseTo(d.settings.g * 2.785, 6);
+    expect(load('q')).toBeCloseTo(2000 * 2.785, 6);
+    // the end frame of a row: the decks of one field, half of them on this ledger
+    up.deck!.sides = 1;
+    expect(deckSpan(up)).toBeCloseTo(1.25, 9);
+    expect(load('q')).toBeCloseTo(2000 * 1.25, 6);
+    expect(level().notional).toBeLessThanOrEqual(notional);
   });
 
   it('horizontal loads: outdoors never less than indoors; the maximum wind acts on the field width', () => {

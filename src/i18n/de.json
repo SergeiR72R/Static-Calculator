@@ -1557,9 +1557,9 @@
         "effect": "An – Last aus der Feldbreite auf das Teil: Eigengewicht des Belags und, wenn gewählt, Nutzlast der Lastklasse. Aus – keine Last aus Belag."
       },
       "width": {
-        "what": "Feldbreite des Belags quer zum Schnitt – Länge der Beläge zwischen diesem und den Nachbarschnitten.",
-        "why": "In einer Reihe gleicher Felder trägt der Schnitt je ein halbes Feld beidseits, zusammen ein Feld.",
-        "effect": "Last auf Riegel oder Konsole = Flächenlast × Feldbreite, kN/m entlang des Teils. Breiteres Feld – größere Last."
+        "what": "Breite des Belagfeldes quer zum Schnitt — Länge der Beläge zwischen diesem Schnitt und dem Nachbarrahmen.",
+        "why": "Ein Belag über ein Feld gibt die Hälfte seiner Last an den Riegel dieses Rahmens ab.",
+        "effect": "Last auf Riegel oder Konsole = Last je m² × Lasteinzugsbreite, kN/m entlang des Bauteils. Ein breiteres Feld ergibt eine größere Last."
       },
       "work": {
         "what": "Auf diesem Belag wirkt die Nutzlast der Lastklasse.",
@@ -1620,6 +1620,16 @@
         "what": "Lastklasse, die ein neuer Belag erhält.",
         "why": "Meist hat ein Gerüst eine Klasse – so muss sie nicht jedes Mal eingegeben werden.",
         "effect": "Nur für neue Beläge: bei gesetzten gehört die Klasse zum Teil und wird in dessen Eigenschaften geändert."
+      },
+      "sides": {
+        "what": "Ob Beläge beidseitig des Riegels oder der Konsole liegen (Rahmen innerhalb einer Feldreihe) oder nur einseitig (Endrahmen einer Reihe).",
+        "why": "Jeder Belag liegt auf den Riegeln zweier benachbarter Rahmen und gibt an jeden die Hälfte seiner Last ab. Beidseitig sammelt der Riegel die Hälfte zweier Felder, einseitig die Hälfte eines Feldes.",
+        "effect": "Lasteinzugsbreite = (Feld 1 + Feld 2) / 2 beidseitig oder Feld / 2 einseitig. Eigengewicht, Verkehrslast und Wind der Lage werden damit multipliziert."
+      },
+      "width2": {
+        "what": "Breite des Belagfeldes auf der anderen Seite des Rahmens, wenn sie von der ersten abweicht (z. B. 2,57 m auf einer und 3,07 m auf der anderen Seite).",
+        "why": "Der Riegel sammelt die Hälfte jedes der beiden Felder.",
+        "effect": "Lasteinzugsbreite = (Feldbreite + Feldbreite auf der anderen Seite) / 2."
       }
     },
     "tent": {
@@ -1672,7 +1682,12 @@
       "anchorsMany": "Gewählte Anker: {n}",
       "anchorOn": "am Stiel {std}, z = {z}",
       "backSide": "doppelt (andere Seite der Rosette)",
-      "deckClass": "Lastklasse dieses Belags"
+      "deckClass": "Lastklasse dieses Belags",
+      "sides": "Beläge auf dem Bauteil",
+      "sidesBoth": "beidseitig",
+      "sidesOne": "einseitig (Endrahmen)",
+      "width2": "Feldbreite auf der anderen Seite",
+      "span": "Lasteinzugsbreite: {b}"
     },
     "settings": "Lasten und Bedingungen",
     "name": "Name des Schnitts",

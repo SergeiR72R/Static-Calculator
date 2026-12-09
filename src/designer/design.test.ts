@@ -234,8 +234,8 @@ describe('designer: section of a PERI UP scaffold', () => {
     expect(onGrid(d, 0, low.z)).toBe(true);
     // a ledger joins them
     expect(snap(d, art('UH 150 Plus'), 0.75, 0.82)?.part).toMatchObject({ x: 0, z: 0.82 });
-    // a jack under it as far as it goes (0.3 m; the standard 0.44 m up wants a base standard)
-    expect(place(d, 'UJB 38-50/30', 1.5, 0.3)).toMatchObject({ ext: 0.3 });
+    // a jack under it as far as it goes (0.35 m; the standard 0.44 m up wants a base standard)
+    expect(place(d, 'UJB 38-50/30', 1.5, 0.3)).toMatchObject({ ext: 0.35 });
     // a base standard beside the column on the grid, its jack down to the ground
     const b = place(d, 'UVB 24', -1.5, 0.3);
     expect(b.z).toBeCloseTo(0.2, 3);
@@ -888,6 +888,26 @@ describe('designer: section of a PERI UP scaffold', () => {
     const ex = exampleDesign();
     expect(ex.parts.every((p) => DEFAULT_FAMILIES.includes(CATALOG.find((c) => c.article === p.article)!.family))).toBe(true);
     expect(designIssues(ex).filter((i) => i.severity === 'error')).toEqual([]);
+  });
+
+  it('second generation parts as the approval Z-8.22-863: UVH-2 125, base standards UVB 25 / 50, UH-2 33 / 67, jacks', () => {
+    expect(art('UVH-2 125').rosettes).toEqual([0.13, 0.38, 0.63, 0.88, 1.13]);
+    expect(art('UVH 125').rosettes).toEqual([0.13, 0.38, 0.63, 0.88, 1.13]);
+    expect(art('UVH-2 150').rosettes).toEqual([0.38, 0.88, 1.38]);
+    expect(art('UJB 38-80/55')).toMatchObject({ L: 0.805, ext: 0.6 });
+    expect(art('UJB 38-50/30').ext).toBe(0.35);
+    for (const [name, L] of [['UH-2 33', 0.33], ['UH-2 67', 0.67]] as const) expect(art(name)).toMatchObject({ L, kind: 'ledger', family: 'UH-2' });
+    // a standard on UVB 25 / UVB 50 keeps the 0.5 m grid of the rosettes
+    for (const [base, top] of [['UVB 25', 0.25], ['UVB 50', 0.5]] as const) {
+      const d = emptyDesign();
+      place(d, 'UJB 38-50/30', 0, 0);
+      const b = place(d, base, 0, 0.3);
+      const s = place(d, 'UVR-2 200', 0, 1.4);
+      expect(s.z).toBeCloseTo(b.z + top, 3);
+      const z = rosettes(d).map((r) => r.z);
+      for (let i = 1; i < z.length; i++) expect(z[i] - z[i - 1]).toBeCloseTo(art(base).rosettes!.length > 1 && i === 1 ? 0.25 : 0.5, 3);
+      expect(designBom(d).find((r) => r.article === art(base).article)?.kg).toBe(base === 'UVB 25' ? 2.26 : 3.58);
+    }
   });
 
   it('parts list of the section', () => {

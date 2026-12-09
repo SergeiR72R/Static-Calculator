@@ -130,8 +130,8 @@ function loadFamilies(): string[] {
     }
     const f = JSON.parse(storage.get(FAM_KEY) ?? 'null') as string[] | null;
     if (Array.isArray(f)) {
-      // series added to the catalogue later: shown once (the clamp rosettes UEV)
-      const added = ['UEV'].filter((x) => !f.includes(x) && !storage.get(`${FAM_KEY}.${x}`));
+      // series added to the catalogue later: shown once (the clamp rosettes UEV, the base standards UVB 25 / 50)
+      const added = ['UEV', 'UVB 25/50'].filter((x) => !f.includes(x) && !storage.get(`${FAM_KEY}.${x}`));
       for (const x of added) storage.set(`${FAM_KEY}.${x}`, '1');
       return [...f, ...added].filter((x) => FAMILIES.some((y) => y.id === x));
     }

@@ -1518,8 +1518,11 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
         // Gl. 19 / 20: the ledger opposite (180°), moments of the same sign
         const C = leds.find((q) => q !== A && between(q.ang, A.ang) > Math.PI - NEAR);
         if (C) {
-          const Rc = connResistance(A.head, A.v);
-          const [wp, wn] = oppositeOmega(A.head, A.v);
+          // different ledgers opposite each other: the less favourable resistance (approval, 3.2.5.4)
+          const [Ra, Rb] = [connResistance(A.head, A.v), connResistance(C.head, C.v)];
+          const Rc = { NPos: Math.min(Ra.NPos, Rb.NPos), NNeg: Math.min(Ra.NNeg, Rb.NNeg), MyPos: Math.min(Ra.MyPos, Rb.MyPos), MyNeg: Math.min(Ra.MyNeg, Rb.MyNeg) };
+          const [wa, wc] = [oppositeOmega(A.head, A.v), oppositeOmega(C.head, C.v)];
+          const [wp, wn] = [Math.max(wa[0], wc[0]), Math.max(wa[1], wc[1])];
           if (A.My > 0 && C.My > 0) take(Math.max(-A.N, 0) / Rc.NNeg + (A.My + wp * C.My) / Rc.MyPos, 'Gl. 19');
           if (A.My < 0 && C.My < 0) take(Math.max(A.N, 0) / Rc.NPos + (-A.My + wn * -C.My) / Rc.MyNeg, 'Gl. 20');
         }

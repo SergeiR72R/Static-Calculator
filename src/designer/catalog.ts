@@ -72,15 +72,16 @@ const part = (article: string, name: string, kind: DesignKind, L: number, family
 };
 
 /**
- * Series of the catalogue; `gen`: generation of PERI UP (2: the "-2" parts with the 8 mm rosette and
- * the newer ledgers). By default the designer shows the second generation (and the parts without one).
+ * Series of the catalogue; `gen`: generation of PERI UP (2: the "-2" parts with the 6 mm Rosette-2 and
+ * the newer ledgers; the base standards UVB 25 / 50 with Rosette-2). By default the designer shows the second generation (and the parts without one).
  */
 export const FAMILIES: { id: string; kind: DesignKind; gen?: 1 | 2 }[] = [
   { id: 'UVR', kind: 'standard', gen: 1 },
   { id: 'UVH', kind: 'standard', gen: 1 },
   { id: 'UVR-2', kind: 'standard', gen: 2 },
   { id: 'UVH-2', kind: 'standard', gen: 2 },
-  { id: 'UVB', kind: 'base' },
+  { id: 'UVB', kind: 'base', gen: 1 },
+  { id: 'UVB 25/50', kind: 'base', gen: 2 },
   { id: 'UJB', kind: 'jack' },
   { id: 'UH', kind: 'ledger', gen: 1 },
   { id: 'UHV', kind: 'ledger', gen: 1 },
@@ -97,15 +98,18 @@ export const FAMILIES: { id: string; kind: DesignKind; gen?: 1 | 2 }[] = [
 ];
 export const DEFAULT_FAMILIES = FAMILIES.filter((f) => f.gen !== 1).map((f) => f.id);
 
+/** head standards UVH 125 / UVH-2 125: first rosette 0.13 m above the bottom, then every 0.25 m
+ * (approval Z-8.22-863, annex B, p. 47 and 48) */
+const ROS_UVH125 = [0.13, 0.38, 0.63, 0.88, 1.13];
 const std = (rows: [string, number][], prefix: string, spigot: boolean) =>
-  rows.map(([a, cm]) => part(a, `${prefix} ${cm}`, 'standard', cm / 100, prefix, { rosettes: rosAt(cm / 100), spigot }));
+  rows.map(([a, cm]) => part(a, `${prefix} ${cm}`, 'standard', cm / 100, prefix, { rosettes: !spigot && cm === 125 ? ROS_UVH125 : rosAt(cm / 100), spigot }));
 const ledgers = (rows: [string, number][], fmt: (cm: number) => string, family: string) => rows.map(([a, cm]) => part(a, fmt(cm), 'ledger', cm / 100, family));
 const ublRows = (rows: [string, number, number][], prefix: string) => rows.map(([a, b, h]) => part(a, `${prefix} ${b}/${h}`, 'ubl', b / 100, prefix, { H: h / 100 }));
 const ubk = (rows: [string, number, number][], prefix: string) => rows.map(([a, b, h]) => part(a, `${prefix} ${b}/${h}`, 'diagonal', b / 100, prefix, { H: h / 100 }));
 
 /** the catalogue of the designer */
 export const CATALOG: CatalogPart[] = [
-  // standards: first generation UVR / UVH, second generation UVR-2 / UVH-2 (rosette 8 mm)
+  // standards: first generation UVR / UVH (rosette 8 mm), second generation UVR-2 / UVH-2 (Rosette-2, 6 mm)
   ...std(
     [
       ['102859', 50],
@@ -157,9 +161,13 @@ export const CATALOG: CatalogPart[] = [
   // UVB 49: rosettes 0.12 and 0.37 (the upper one on the 0.5 m grid of the standard on it), its line to
   // 0.72 m (as in the part library of PERI CAD)
   part('117194', 'UVB 49', 'base', 0.49, 'UVB', { rosettes: [0.12, 0.37], spigot: true, lineTop: 0.72 }),
-  // base jacks: spindle length, largest extension
-  part('100411', 'UJB 38-50/30', 'jack', 0.505, 'UJB', { ext: 0.3 }),
-  part('100242', 'UJB 38-80/55', 'jack', 0.8, 'UJB', { ext: 0.55 }),
+  // UVB 25 / UVB 50 with Rosette-2 (approval, annex B, p. 40 and 42): rosettes 0.13 (and 0.38) m above
+  // the bottom, the standard on it at 0.25 / 0.50 m, the receiver tube to 0.47 / 0.72 m
+  part('133499', 'UVB 25', 'base', 0.25, 'UVB 25/50', { rosettes: [0.13], spigot: true, lineTop: 0.47 }),
+  part('135187', 'UVB 50', 'base', 0.5, 'UVB 25/50', { rosettes: [0.13, 0.38], spigot: true, lineTop: 0.72 }),
+  // base jacks: spindle length, largest extension (Ausspindellänge max, PERI UP AuV table A1.01)
+  part('100411', 'UJB 38-50/30', 'jack', 0.505, 'UJB', { ext: 0.35 }),
+  part('100242', 'UJB 38-80/55', 'jack', 0.805, 'UJB', { ext: 0.6 }),
   // ledgers: UH Plus and the reinforced UHV Plus; second generation UH-2 / UHV-2
   ...ledgers(
     [
@@ -191,7 +199,9 @@ export const CATALOG: CatalogPart[] = [
   ...ledgers(
     [
       ['131995', 25],
+      ['133900', 33],
       ['131998', 50],
+      ['133903', 67],
       ['132213', 75],
       ['132004', 100],
       ['132007', 125],

@@ -32,7 +32,7 @@ test('designer: a frame built from catalogue parts snaps together, is loaded, an
   await page.getByTestId('designer-families-reset').click();
   await expect(page.getByTestId('designer-cat-100009')).toHaveCount(0);
   // (this section is built from the first generation)
-  for (const f of ['UVR', 'UH', 'UBK']) await page.getByTestId(`designer-family-${f}`).check();
+  for (const f of ['UVR', 'UVB', 'UH', 'UBK']) await page.getByTestId(`designer-family-${f}`).check();
   await page.getByTestId('designer-search').fill('UH 75');
   await expect(page.getByTestId('designer-cat-114629')).toBeVisible();
   await page.getByTestId('designer-search').fill('');

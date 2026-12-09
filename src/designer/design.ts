@@ -856,7 +856,7 @@ export function exampleDesign(): Design {
   };
   for (const x of [0, 0.75]) {
     place('UJB 38-50/30', x, 0);
-    place('UVB 24', x, 0.3);
+    place('UVB 25', x, 0.3);
     place('UVR-2 200', x, 1.4);
     place('UVR-2 200', x, 3.4);
   }

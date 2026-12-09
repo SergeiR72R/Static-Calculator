@@ -190,12 +190,14 @@ const ledgerSection = (l: keyof typeof LEDGERS): Section3 => ({ EA: E_STEEL * LE
 /**
  * Variant of the standard after table 6 of the approval, by the article: 1a (rosette 8 mm, Ø48.3 × 3.2)
  * for UVR / UVH, 1b (8 mm, Ø48.3 × 3.6 S355) for UVB 24 / 49 / 135 Plus and UVH 165 Plus, 2b
- * (Rosette-2 6 mm, Ø48.3 × 3.6) for UVB 25 / 50, 2c (6 mm, Ø48.3 × 2.7) for the standards "-2".
+ * (Rosette-2 6 mm, Ø48.3 × 3.6) for UVB 25 / 50, 2c (6 mm, Ø48.3 × 2.7) for UVR-2, 2a (6 mm, Ø48.3 × 3.2
+ * S235/320) for the head standards UVH-2 (approval, annex B, p. 46 and 48; table 27).
  * `rosette6`: all as 6 mm (the unfavourable choice when the parts on site are not known).
  */
 function standardVariant(w: WorldPart, rosette6 = false): Variant {
   const t = `${w.part.name} ${w.part.desc}`;
-  if (/UV[RHB]-2/i.test(t)) return '2c';
+  if (/UVH-2/i.test(t)) return '2a';
+  if (/UVR-2/i.test(t)) return '2c';
   const base = /UVB/i.test(t) || /UVH\s*165/i.test(t);
   if (rosette6) return base ? '2b' : '2a';
   if (/UVB\s*(25|50)\b/i.test(t)) return '2b';

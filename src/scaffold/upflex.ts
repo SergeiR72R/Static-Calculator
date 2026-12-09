@@ -420,10 +420,11 @@ export function bracketZul(B: number): { F: number; q: number } | undefined {
 export function ledgerZulQ(head: LedgerHead, uhv: boolean, L: number): number | undefined {
   const t = LEDGER_ZUL_Q[uhv ? 'UHV' : head === 'PLUS' ? 'PLUS' : 'UH'];
   const cm = L * 100;
-  // the length of the table nearest to the ledger (within 4 cm)
+  // the length of the table nearest to the ledger (within 3 cm: UH-2 72 as 75, but not UH-2 104, a 2 mm
+  // profile, as the 100 of 2.4 / 3 mm)
   const key = Object.keys(t)
     .map(Number)
-    .find((k) => Math.abs(k - cm) <= 4);
+    .find((k) => Math.abs(k - cm) <= 3.05);
   return key === undefined ? undefined : t[key] * kN;
 }
 
@@ -654,8 +655,8 @@ export function ubhData(L0: number, B0: number): DiagonalData {
 // Riegeldiagonale UBL / UBL-2 (tables 16: at UH, 17: at UH Plus / UH-2): L, H [m]; spring Cd in
 // tension [kN/cm], N_Rd compression [kN], Cd compression linear, Cd1, Cd2 bilinear [kN/cm];
 // N_Rd tension 9.64 kN (UH) / 12.3 kN (UH Plus). From the PDF text: where the merged cell 12.3 kN of
-// table 17 landed in the compression column, the value of the next longer field is taken; row
-// 1.50 × 2.00 of table 17 interpolated.
+// table 17 landed in the compression column, the value of the next longer field is taken; rows
+// 1.33 / 1.50 × 2.00 and the merged compression cells of table 17 as in the page image (p. 35 / 36).
 const UBL_UH: number[][] = [
   [0.5, 0.5, 28.1, 9.64, 27.1, 27.3, 26.8],
   [0.67, 0.5, 27.6, 9.64, 26.5, 26.7, 26.1],
@@ -745,7 +746,7 @@ const UBL_PLUS: number[][] = [
   [3, 1, 21.7, 7, 6.65, 11.2, 3.66],
   [0.5, 1.5, 24.4, 10.9, 19.4, 20.6, 17.4],
   [0.67, 1.5, 24.3, 10.9, 19.1, 20.3, 16.9],
-  [0.72, 1.5, 24.2, 10.8, 18.9, 20.2, 16.7],
+  [0.72, 1.5, 24.2, 10.9, 18.9, 20.2, 16.7],
   [0.75, 1.5, 24.2, 10.8, 18.9, 20.2, 16.6],
   [1, 1.5, 24, 10.7, 17.9, 19.5, 15.4],
   [1.04, 1.5, 23.9, 10.6, 17.7, 19.4, 15.2],
@@ -757,14 +758,15 @@ const UBL_PLUS: number[][] = [
   [2.5, 1.5, 22, 7.9, 7.74, 12.2, 4.46],
   [2.75, 1.5, 21.8, 7.04, 6.7, 11.3, 3.7],
   [3, 1.5, 21.5, 6.3, 5.76, 10.4, 3.04],
-  [0.5, 2, 23.2, 9.97, 14.3, 16.9, 10.9],
-  [0.67, 2, 23.1, 9.97, 14, 16.7, 10.5],
+  [0.5, 2, 23.2, 10.0, 14.3, 16.9, 10.9],
+  [0.67, 2, 23.1, 10.0, 14, 16.7, 10.5],
   [0.72, 2, 23.1, 9.97, 13.8, 16.6, 10.4],
   [0.75, 2, 23.1, 9.96, 13.7, 16.6, 10.3],
   [1, 2, 23, 9.81, 12.9, 16, 9.31],
   [1.04, 2, 22.9, 9.78, 12.7, 15.8, 9.14],
   [1.25, 2, 22.8, 9.61, 11.7, 15.2, 8.05],
-  [1.5, 2, 22.55, 9.23, 10.33, 14.25, 6.74],
+  [1.33, 2, 22.6, 9.35, 10.3, 14.2, 6.61],
+  [1.5, 2, 22.6, 9.35, 10.3, 14.2, 6.61],
   [1.75, 2, 22.3, 8.85, 8.96, 13.3, 5.43],
   [2, 2, 22.1, 8.1, 8.01, 12.5, 4.66],
   [2.25, 2, 21.9, 7.38, 7.11, 11.7, 3.99],

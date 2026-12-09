@@ -11,9 +11,9 @@ Lokales System am Knoten: x = Riegelachse, z = Ständerrohrachse.
 |---|---|---|---|
 | 1a | Rosette 160×130×8 mm S355 | Ø 48,3×3,2 S235/320 | UVR, UVH |
 | 1b | Rosette 8 mm | Ø 48,3×3,6 S355 | UVB 24, UVB 49, UVB 135 Plus, UVH 165 Plus |
-| 2a | Rosette-2 152×120×6 mm S460 | Ø 48,3×3,2 S235/320 | |
+| 2a | Rosette-2 152×120×6 mm S460 | Ø 48,3×3,2 S235/320 | UVH-2 (Anlage B, S. 46 / 48; Tab. 27) |
 | 2b | Rosette-2 6 mm | Ø 48,3×3,6 S355 | UVB 25, UVB 50 |
-| 2c | Rosette-2 6 mm | Ø 48,3×2,7 S235/320 | UVR-2, UVH-2 |
+| 2c | Rosette-2 6 mm | Ø 48,3×2,7 S235/320 | UVR-2 |
 
 Ist nicht sichergestellt, welche Variante verbaut ist: ungünstigste ansetzen.
 

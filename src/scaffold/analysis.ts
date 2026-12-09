@@ -83,6 +83,12 @@ export interface AnalysisOptions {
   bows?: boolean;
   /** global sway imperfection (inclination), default 1/200 */
   sway?: number;
+  /**
+   * characteristic values (γ = 1.0 for every action, favourable permanent loads too): the same
+   * combinations for the forces and reactions without partial factors (GZG). The checks are those of
+   * the design values: their utilisations are not meant to be read from this result.
+   */
+  characteristic?: boolean;
 }
 
 /** global sway imperfection of PERI ForceControl */
@@ -541,6 +547,9 @@ export function buildLoadCases(model: ScaffoldModel, opt: AnalysisOptions) {
 /** combinations of EN 12811-1 (working and out of service), γ_F = 1.5, with sway imperfection */
 export function buildCombos(model: ScaffoldModel, opt: AnalysisOptions): { combos: Combo[]; level: number; totalG: number; totalQ: number; userG: number; userQ: number; dhb: number } {
   const lc = buildLoadCases(model, opt);
+  // partial factors: design values, or characteristic values (all 1.0)
+  const GF = opt.characteristic ? 1 : GAMMA_F;
+  const GFAV = opt.characteristic ? 1 : GAMMA_G_FAV;
   // global sway imperfection 1/200 as in PERI ForceControl (EN 12811-1, 10.2.2.2 would give
   // 0.01·√(0.5 + 1/n) for n standards side by side)
   const psi = opt.secondOrder ? (opt.sway ?? SWAY) : 0;
@@ -551,22 +560,22 @@ export function buildCombos(model: ScaffoldModel, opt: AnalysisOptions): { combo
   /** working: G + Q + working wind (outdoors) or, without wind, the notional horizontal load */
   const working = (name: string, dn: string, d: V3, wind: boolean) => {
     const v = emptyLoads3(model.frame);
-    addScaled(v, lc.g, GAMMA_F);
-    addScaled(v, lc.q, GAMMA_F);
-    addScaled(v, lc.ug, GAMMA_F);
-    addScaled(v, lc.uq, GAMMA_F);
-    addScaled(v, lc.ugw.work, GAMMA_F);
-    addScaled(v, lc.uqw.work, GAMMA_F);
+    addScaled(v, lc.g, GF);
+    addScaled(v, lc.q, GF);
+    addScaled(v, lc.ug, GF);
+    addScaled(v, lc.uq, GF);
+    addScaled(v, lc.ugw.work, GF);
+    addScaled(v, lc.uqw.work, GF);
     const c = emptyLoads3(model.frame);
     addScaled(c, v, 1);
-    if (wind) addScaled(c, lc.wind(d, 0.4), GAMMA_F * opt.qWork);
-    else if (!lc.dhbForce) addScaled(c, lc.notional(d), GAMMA_F);
+    if (wind) addScaled(c, lc.wind(d, 0.4), GF * opt.qWork);
+    else if (!lc.dhbForce) addScaled(c, lc.notional(d), GF);
     // dynamic horizontal load (replaces the notional load of the decks)
-    if (lc.dhbForce && (opt.dhbDir ?? 'xy').includes(d[0] !== 0 ? 'x' : 'y')) addScaled(c, lc.dhb(d), GAMMA_F);
+    if (lc.dhbForce && (opt.dhbDir ?? 'xy').includes(d[0] !== 0 ? 'x' : 'y')) addScaled(c, lc.dhb(d), GF);
     if (psi) addScaled(c, swayOf(v, psi, d, model), 1);
     for (const w of ['all', 'work', wind ? 'wind' : 'calm'] as const) {
-      addScaled(c, lc.userH('G', d, w), GAMMA_F);
-      addScaled(c, lc.userH('Q', d, w), GAMMA_F);
+      addScaled(c, lc.userH('G', d, w), GF);
+      addScaled(c, lc.userH('Q', d, w), GF);
     }
     combos.push({ name: `${name} ${dn}`, loads: c, dir: d });
   };
@@ -581,26 +590,26 @@ export function buildCombos(model: ScaffoldModel, opt: AnalysisOptions): { combo
     const masks = n <= 3 ? [...Array(1 << n).keys()] : [...new Set([0, all, ...items.map((_, i) => 1 << i), ...items.map((_, i) => all & ~(1 << i))])];
     const stab = (name: string, dn: string, d: V3, wind: boolean, mask: number) => {
       const v = emptyLoads3(model.frame);
-      addScaled(v, lc.g, GAMMA_G_FAV);
+      addScaled(v, lc.g, GFAV);
       items.forEach((it, i) => {
         const on = !!(mask & (1 << i));
-        addScaled(v, it.g, on ? GAMMA_F : GAMMA_G_FAV);
-        if (on) addScaled(v, it.q, GAMMA_F);
+        addScaled(v, it.g, on ? GF : GFAV);
+        if (on) addScaled(v, it.q, GF);
       });
       const c = emptyLoads3(model.frame);
       addScaled(c, v, 1);
-      if (wind) addScaled(c, lc.wind(d, 0.4), GAMMA_F * opt.qWork);
-      else if (!lc.dhbForce) addScaled(c, lc.notional(d), GAMMA_F);
-      if (lc.dhbForce && (opt.dhbDir ?? 'xy').includes(d[0] !== 0 ? 'x' : 'y')) addScaled(c, lc.dhb(d), GAMMA_F);
+      if (wind) addScaled(c, lc.wind(d, 0.4), GF * opt.qWork);
+      else if (!lc.dhbForce) addScaled(c, lc.notional(d), GF);
+      if (lc.dhbForce && (opt.dhbDir ?? 'xy').includes(d[0] !== 0 ? 'x' : 'y')) addScaled(c, lc.dhb(d), GF);
       if (psi) addScaled(c, swayOf(v, psi, d, model), 1);
       const whens = ['all', 'work', wind ? 'wind' : 'calm'] as const;
       for (const w of whens) {
-        addScaled(c, lc.userH('G', d, w), GAMMA_F);
-        addScaled(c, lc.userH('Q', d, w), GAMMA_F);
+        addScaled(c, lc.userH('G', d, w), GF);
+        addScaled(c, lc.userH('Q', d, w), GF);
       }
       // the horizontal service loads of the parts without their service load: not there either
       const off = new Set(items.filter((_, i) => !(mask & (1 << i))).map((it) => it.name));
-      addScaled(c, lc.userHOf(off, d, whens), -GAMMA_F);
+      addScaled(c, lc.userHOf(off, d, whens), -GF);
       const on = items.filter((_, i) => mask & (1 << i)).map((it) => it.name);
       combos.push({ name: `${name} ${dn} [${on.length ? on.join(' + ') : '–'}]`, loads: c, dir: d });
     };
@@ -614,38 +623,38 @@ export function buildCombos(model: ScaffoldModel, opt: AnalysisOptions): { combo
     // out of service: permanent loads γ = 1.5 + share of the service load + maximum wind
     for (const [dn, d] of dirs) {
       const v = emptyLoads3(model.frame);
-      addScaled(v, lc.g, GAMMA_F);
-      addScaled(v, lc.ug, GAMMA_F);
-      addScaled(v, lc.q, GAMMA_F * share);
-      addScaled(v, lc.uq, GAMMA_F * share);
+      addScaled(v, lc.g, GF);
+      addScaled(v, lc.ug, GF);
+      addScaled(v, lc.q, GF * share);
+      addScaled(v, lc.uq, GF * share);
       // loads out of service only: in full
-      addScaled(v, lc.ugw.rest, GAMMA_F);
-      addScaled(v, lc.uqw.rest, GAMMA_F);
-      if (opt.snow > 0) addScaled(v, lc.s, GAMMA_F);
+      addScaled(v, lc.ugw.rest, GF);
+      addScaled(v, lc.uqw.rest, GF);
+      if (opt.snow > 0) addScaled(v, lc.s, GF);
       const c = emptyLoads3(model.frame);
       addScaled(c, v, 1);
-      addScaled(c, lc.wind(d, 0.2), GAMMA_F * opt.qMax);
+      addScaled(c, lc.wind(d, 0.2), GF * opt.qMax);
       if (psi) addScaled(c, swayOf(v, psi, d, model), 1);
-      addScaled(c, lc.userH('G', d), GAMMA_F);
+      addScaled(c, lc.userH('G', d), GF);
       // horizontal service loads of the user: the share as the vertical ones
-      addScaled(c, lc.userH('Q', d), GAMMA_F * share);
-      addScaled(c, lc.userH('G', d, 'rest'), GAMMA_F);
-      addScaled(c, lc.userH('Q', d, 'rest'), GAMMA_F);
+      addScaled(c, lc.userH('Q', d), GF * share);
+      addScaled(c, lc.userH('G', d, 'rest'), GF);
+      addScaled(c, lc.userH('Q', d, 'rest'), GF);
       combos.push({ name: `R ${dn}`, loads: c, dir: d });
     }
     // stability (lifting off, overturning): permanent loads favourable γ = 0.9, maximum wind
     if (opt.gFavR)
       for (const [dn, d] of dirs) {
         const v = emptyLoads3(model.frame);
-        addScaled(v, lc.g, GAMMA_G_FAV);
-        addScaled(v, lc.ug, GAMMA_G_FAV);
-        addScaled(v, lc.ugw.rest, GAMMA_G_FAV);
+        addScaled(v, lc.g, GFAV);
+        addScaled(v, lc.ug, GFAV);
+        addScaled(v, lc.ugw.rest, GFAV);
         const c = emptyLoads3(model.frame);
         addScaled(c, v, 1);
-        addScaled(c, lc.wind(d, 0.2), GAMMA_F * opt.qMax);
+        addScaled(c, lc.wind(d, 0.2), GF * opt.qMax);
         if (psi) addScaled(c, swayOf(v, psi, d, model), 1);
-        addScaled(c, lc.userH('G', d), GAMMA_F);
-        addScaled(c, lc.userH('G', d, 'rest'), GAMMA_F);
+        addScaled(c, lc.userH('G', d), GF);
+        addScaled(c, lc.userH('G', d, 'rest'), GF);
         combos.push({ name: `S ${dn}`, loads: c, dir: d });
       }
   }
@@ -1319,7 +1328,7 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
           const fk = frame.members[k];
           const Ls = Math.hypot(frame.nodes[fk.j][0] - frame.nodes[fk.i][0], frame.nodes[fk.j][1] - frame.nodes[fk.i][1]);
           const zul = ledgerZulQ(m.head!, m.ledger === 'uhv' || m.ledger === 'uhv2', Ls);
-          const q = Math.abs(mr.q[2]) / GAMMA_F;
+          const q = Math.abs(mr.q[2]) / (opt.characteristic ? 1 : GAMMA_F);
           if (zul && q > 0) put({ part: m.part, check: 'ledger', eta: q / zul, combo: cb.name, N: mid.N, M: mid.My, V: mr.fi[2], detail: `Tabellenbuch: q = ${(q / 1e3).toFixed(2)} kN/m, zul. q = ${(zul / 1e3).toFixed(2)} kN/m` });
         }
       } else if (m.kind === 'jack') {
@@ -1402,10 +1411,11 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
       const zul = bracketZul(B);
       const ml = r.members[lastK];
       if (!zul || !ml) continue;
-      const q = Math.max(...car.members.map((k) => Math.abs(r.members[k]?.q[2] ?? 0))) / GAMMA_F;
-      const F = Math.abs(sectionForces(ml, ml.L).Vz) / GAMMA_F;
+      const gF = opt.characteristic ? 1 : GAMMA_F;
+      const q = Math.max(...car.members.map((k) => Math.abs(r.members[k]?.q[2] ?? 0))) / gF;
+      const F = Math.abs(sectionForces(ml, ml.L).Vz) / gF;
       if (q + F <= 0) continue;
-      put({ part: car.part, check: 'bracket', eta: q / zul.q + F / zul.F, combo: cb.name, V: F * GAMMA_F, detail: `Tabellenbuch: q = ${(q / 1e3).toFixed(2)} / ${(zul.q / 1e3).toFixed(1)} kN/m, F = ${(F / 1e3).toFixed(2)} / ${(zul.F / 1e3).toFixed(2)} kN` });
+      put({ part: car.part, check: 'bracket', eta: q / zul.q + F / zul.F, combo: cb.name, V: F * gF, detail: `Tabellenbuch: q = ${(q / 1e3).toFixed(2)} / ${(zul.q / 1e3).toFixed(1)} kN/m, F = ${(F / 1e3).toFixed(2)} / ${(zul.F / 1e3).toFixed(2)} kN` });
     }
 
     // shear force of the beam members at their ends (the larger of the two local components)

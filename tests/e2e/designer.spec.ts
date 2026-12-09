@@ -204,6 +204,11 @@ test('designer: the example section works and every setting explains itself', as
     await page.mouse.up();
   }
   await page.getByTestId('designer-deck-class').selectOption('6');
+  // scaffold on one side: all decks at once (and back to both sides)
+  await page.getByTestId('designer-sides-all').selectOption('1');
+  await expect(page.getByTestId('designer-deck-sides')).toHaveValue('1');
+  await page.getByTestId('designer-sides-all').selectOption('2');
+  await expect(page.getByTestId('designer-deck-sides')).toHaveValue('2');
   await page.getByTestId('designer-run').click();
   await expect(page.getByTestId('scaffold-verdict')).not.toContainText('устарели', { timeout: 30_000 });
   await expect(page.getByTestId('scaffold-verdict')).toHaveAttribute('data-verdict', /^(ok|check|fail)$/);
@@ -212,6 +217,14 @@ test('designer: the example section works and every setting explains itself', as
   await expect(page.getByTestId('designer-reaction-D1')).toContainText('V =');
   await expect(page.getByTestId('designer-reaction-D1')).toContainText('H =');
   await expect(page.getByTestId('designer-anchor-force-A1')).toContainText('kN');
+  // characteristic values (γ = 1.0): the same section recalculated, the forces about 1 / 1.5
+  const vOf = async () => Number(((await page.getByTestId('designer-reaction-D1').textContent()) ?? '').match(/V = ([\d\s.,]+)/)![1].replace(/\s/g, '').replace(',', '.'));
+  const vd = await vOf();
+  await page.getByTestId('designer-values').selectOption('char');
+  await expect.poll(vOf, { timeout: 30_000 }).toBeLessThan(vd * 0.8);
+  expect(await vOf()).toBeGreaterThan(vd / 1.5 * 0.9);
+  await page.getByTestId('designer-values').selectOption('design');
+  await expect.poll(vOf).toBeCloseTo(vd, 5);
   // nodes and joints: all, from a threshold, none (settings)
   const all = await page.locator('[data-testid^="designer-point-"]').count();
   await page.getByTestId('designer-view-toggle').click();

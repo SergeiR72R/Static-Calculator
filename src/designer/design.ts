@@ -110,6 +110,12 @@ export interface DesignSettings {
    * false: contact joints without tension (as PERI ForceControl)
    */
   secured?: boolean;
+  /**
+   * decks on both sides of the section (a frame inside a row of fields; default) or on one side (end
+   * frame): given to all decks of the levels and brackets when chosen, and to new decks; a deck can
+   * still be changed on its own
+   */
+  sides?: 1 | 2;
 }
 
 export interface Design {
@@ -122,6 +128,16 @@ export interface Design {
 }
 
 export const DEFAULT_SETTINGS: DesignSettings = { loadClass: 3, g: 300, field: 2.5, outdoor: true, qMax: 0, secured: true };
+
+/** a deck as the settings give it to a new decked part: field width, load class, sides */
+export const newDeck = (d: Design): NonNullable<Placed['deck']> => ({ width: d.settings.field, work: false, cls: d.settings.loadClass, ...(d.settings.sides === 1 ? { sides: 1 as const } : {}) });
+
+/** the sides of the decks chosen for the whole section: in the settings and on every deck */
+export const withSides = (d: Design, sides: 1 | 2): Design => ({
+  ...d,
+  settings: { ...d.settings, sides },
+  parts: d.parts.map((p) => (p.deck ? { ...p, deck: { ...p.deck, sides } } : p)),
+});
 
 export const emptyDesign = (): Design => ({ name: '', parts: [], anchors: [], ballast: [], settings: { ...DEFAULT_SETTINGS } });
 
@@ -318,7 +334,7 @@ function freeLedgers(d: Design, c: CatalogPart, px: number, pz: number): Candida
         extra.push({ article: CLAMP_ARTICLE, x: s.x, z, auto: true });
       }
       out.push({
-        part: { article: c.article, x: a.x, z, deck: { width: d.settings.field, work: false, cls: d.settings.loadClass } },
+        part: { article: c.article, x: a.x, z, deck: newDeck(d) },
         d: segDist(px, pz, [a.x, z, b.x, z]),
         ok: !why,
         ...(why ? { why } : {}),
@@ -384,14 +400,14 @@ export function snap(d: Design, c: CatalogPart, px: number, pz: number, reach = 
         const other = ros.find((q) => near(q.x, r.x + c.L) && near(q.z, r.z));
         if (!other) continue;
         if (d.parts.some((p) => cat(p)?.kind === 'ledger' && near(p.x, r.x) && near(p.z, r.z) && near(cat(p).L, c.L))) continue;
-        cands.push({ part: { article: c.article, x: r.x, z: r.z, deck: { width: d.settings.field, work: false, cls: d.settings.loadClass } }, d: segDist(px, pz, [r.x, r.z, r.x + c.L, r.z]), ok: true });
+        cands.push({ part: { article: c.article, x: r.x, z: r.z, deck: newDeck(d) }, d: segDist(px, pz, [r.x, r.z, r.x + c.L, r.z]), ok: true });
       }
       break;
     }
     case 'bracket': {
       for (const r of rosettes(d)) {
         const dir: 1 | -1 = px >= r.x ? 1 : -1;
-        cands.push({ part: { article: c.article, x: r.x, z: r.z, dir, deck: { width: d.settings.field, work: false, cls: d.settings.loadClass } }, d: segDist(px, pz, [r.x, r.z, r.x + dir * c.L, r.z]), ok: true });
+        cands.push({ part: { article: c.article, x: r.x, z: r.z, dir, deck: newDeck(d) }, d: segDist(px, pz, [r.x, r.z, r.x + dir * c.L, r.z]), ok: true });
       }
       break;
     }

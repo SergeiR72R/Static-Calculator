@@ -1656,6 +1656,16 @@
         "what": "Whether the standard joints (standard on standard, standard on the base collar UVB) carry tension.",
         "why": "A joint that is not secured is a contact joint: the standard just sits on the spigot below. Pulled upwards (overturning, ballast on the bottom ledger) the joint opens and the upper scaffold comes off the part below.",
         "effect": "“Secured with bolts” (default): the joint carries tension, checked by Eq. 23 of the approval. “No tension” (as PERI ForceControl): the joint opens under tension; with ballast below a joint and the standard above it pulled upwards the ballast then does not work."
+      },
+      "values": {
+        "what": "Which forces the drawing shows: support reactions, anchor forces and shear force diagrams.",
+        "why": "The checks (η) use design values: every action × 1.5 (EN 12811-1, 10.3.2), favourable permanent loads × 0.9. To compare with a hand calculation, to pass the loads on to the ground or to check anchors against a manufacturer table (permissible values) you often need the characteristic values without partial factors.",
+        "effect": "“ULS” shows the design values of the checks. “Characteristic” recalculates the same combinations (A, A0, R, S, SA) with γ = 1.0 for every action and shows their forces; utilisations and advice stay those of the design values. With second-order effects and bases lifting off this is not exactly design value / 1.5."
+      },
+      "sidesAll": {
+        "what": "Whether the section is a frame inside a row of fields (decks on both sides) or an end frame (decks on one side).",
+        "why": "The load width of the ledgers and brackets depends on it: on both sides half of two fields, on one side half of one field.",
+        "effect": "The choice applies to all decks of the section — every level and bracket — and to new decks. A single deck can be changed afterwards in its properties."
       }
     },
     "tent": {
@@ -1772,7 +1782,8 @@
       "progress": "Analysis {done} / {total}",
       "run": "Calculate",
       "rerun": "Recalculate",
-      "gmin": "Finding G min: {kg} kg…"
+      "gmin": "Finding G min: {kg} kg…",
+      "char": "Characteristic values {done} / {total}"
     },
     "families": "Parts in the catalogue",
     "familiesHint": "Which series of parts the catalogue shows.",
@@ -1804,7 +1815,16 @@
       "clampNear": "No room for a clamp rosette here: closer than 10 cm to a rosette of the standard. Move the ledger to the rosette or further from it.",
       "clampEnd": "No room for a clamp rosette here: closer than 10 cm to the end of the standard tube (or a base standard)."
     },
-    "securedBolt": "secured with bolts (carry tension)"
+    "securedBolt": "secured with bolts (carry tension)",
+    "values": {
+      "label": "Result",
+      "design": "ULS: 1.50·G + 1.50·Q (design values)",
+      "char": "Characteristic: 1.00·G + 1.00·Q (no partial factors)",
+      "note": "Support, anchor and shear forces without γ; utilisations η always with the design values."
+    },
+    "sidesAll": "Scaffold (decks at the section)",
+    "sidesAllBoth": "both sides: fields left and right (inner frame)",
+    "sidesAllOne": "one side: one field (end frame)"
   },
   "tent": {
     "auto": "from drawing",

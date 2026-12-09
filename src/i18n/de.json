@@ -1656,6 +1656,16 @@
         "what": "Ob die Ständerstöße (Ständer auf Ständer, Ständer auf Anfangsstück UVB) Zug übertragen.",
         "why": "Ein ungesicherter Stoß ist ein Kontaktstoß: Der Ständer steht nur auf dem Rohrverbinder darunter. Wird er nach oben gezogen (Kippen, Ballast auf dem untersten Riegel), öffnet sich der Stoß und der obere Teil hebt ab.",
         "effect": "„Mit Bolzen gesichert“ (Standard): Der Stoß überträgt Zug, Nachweis nach Gl. 23 der Zulassung. „Ohne Zug“ (wie PERI ForceControl): Der Stoß öffnet sich unter Zug; hängt der Ballast unterhalb eines Stoßes und wird der Ständer darüber nach oben gezogen, wirkt der Ballast dann nicht."
+      },
+      "values": {
+        "what": "Welche Kräfte die Zeichnung zeigt: Auflagerkräfte, Ankerkräfte und Querkraftlinien.",
+        "why": "Die Nachweise (η) werden mit Bemessungswerten geführt: alle Einwirkungen × 1,5 (EN 12811-1, 10.3.2), günstig wirkende ständige Lasten × 0,9. Für den Vergleich mit einer Handrechnung, für die Lastweiterleitung in den Untergrund oder für Ankerkräfte nach Herstellertabellen (zulässige Werte) braucht man oft die charakteristischen Werte ohne Teilsicherheitsbeiwerte.",
+        "effect": "»GZT« zeigt die Bemessungswerte der Nachweise. »Charakteristisch« rechnet dieselben Kombinationen (A, A0, R, S, SA) mit γ = 1,0 für alle Einwirkungen nach und zeigt deren Kräfte; Ausnutzungen und Hinweise bleiben die der Bemessungswerte. Wegen der Theorie II. Ordnung und abhebender Fußpunkte ist das nicht genau Bemessungswert / 1,5."
+      },
+      "sidesAll": {
+        "what": "Ob der Schnitt ein Rahmen innerhalb einer Feldreihe ist (Beläge beidseitig) oder ein Endrahmen (Beläge nur auf einer Seite).",
+        "why": "Die Lasteinzugsbreite der Riegel und Konsolen hängt davon ab: beidseitig die Hälfte zweier Felder, einseitig die Hälfte eines Feldes.",
+        "effect": "Die Wahl gilt für alle Beläge des Schnitts – alle Ebenen und Konsolen – und für neue Beläge. Einzelne Beläge lassen sich danach in den Eigenschaften anders einstellen."
       }
     },
     "tent": {
@@ -1772,7 +1782,8 @@
       "progress": "Berechnung {done} / {total}",
       "run": "Berechnen",
       "rerun": "Neu berechnen",
-      "gmin": "G min wird ermittelt: {kg} kg…"
+      "gmin": "G min wird ermittelt: {kg} kg…",
+      "char": "Charakteristische Werte {done} / {total}"
     },
     "families": "Teile im Katalog",
     "familiesHint": "Welche Teilereihen der Katalog zeigt.",
@@ -1804,7 +1815,16 @@
       "clampNear": "Hier passt keine Klemmrosette: näher als 10 cm an einer Rosette des Stiels. Riegel an die Rosette oder weiter davon weg setzen.",
       "clampEnd": "Hier passt keine Klemmrosette: näher als 10 cm am Ende des Stielrohrs (oder ein Basisstiel)."
     },
-    "securedBolt": "mit Bolzen gesichert (zugfest)"
+    "securedBolt": "mit Bolzen gesichert (zugfest)",
+    "values": {
+      "label": "Ergebnis",
+      "design": "GZT: 1,50·G + 1,50·Q (Bemessungswerte)",
+      "char": "Charakteristisch: 1,00·G + 1,00·Q (ohne Teilsicherheitsbeiwerte)",
+      "note": "Auflager-, Anker- und Querkräfte ohne γ; Ausnutzungen η immer mit Bemessungswerten."
+    },
+    "sidesAll": "Gerüst (Beläge am Schnitt)",
+    "sidesAllBoth": "zweiseitig: Felder links und rechts (Zwischenrahmen)",
+    "sidesAllOne": "einseitig: ein Feld (Endrahmen)"
   },
   "tent": {
     "auto": "aus Zeichnung",

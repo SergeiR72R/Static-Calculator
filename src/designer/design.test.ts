@@ -5,7 +5,7 @@ import { buildScaffoldModel } from '../scaffold/model';
 import { analyzeScaffoldModel, DEFAULT_ANALYSIS } from '../scaffold/analysis';
 import { ledgerZulQ } from '../scaffold/upflex';
 import { CATALOG } from './catalog';
-import { anchorAngle, ballastAt, ballastHolds, ballastLoads, deckSpan, leastBallast, designBom, designDoc, designIssues, emptyDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, WORK_WIND, type Design, type Placed } from './design';
+import { anchorAngle, ballastAt, ballastHolds, ballastLoads, deckSpan, leastBallast, designBom, designDoc, designIssues, emptyDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, WORK_WIND, newDeck, withSides, type Design, type Placed } from './design';
 
 const art = (name: string) => CATALOG.find((c) => c.name === name)!;
 let n = 0;
@@ -619,6 +619,47 @@ describe('designer: section of a PERI UP scaffold', () => {
     const ids = d.parts.filter((p) => p.deck).map((p) => p.id);
     near(lo(`[${ids.join(' + ')}]`), 1.5 * 343.75);
     near(lo(`[${ids.filter((i) => i !== top.id).join(' + ')}]`), 1.5 * 93.75);
+  });
+
+  it('characteristic values: the same combinations with γ = 1.0 (forces for a hand check), the design values divided by 1.5', () => {
+    const { d } = tower({ outdoor: true, qMax: 600 });
+    const k = reactions(d, { ...LIN, characteristic: true });
+    const dsg = reactions(d, LIN);
+    const near = (v: number, want: number, tol = 0.002) => expect(Math.abs(v / want - 1)).toBeLessThan(tol);
+    const [G, Q] = [3 * 1500 + k.weight, 10000];
+    near(k.V('A +x'), G + Q);
+    near(k.V('R +x'), G + 0.25 * Q);
+    // favourable permanent loads 1.0 as well
+    near(k.V('S +x'), G);
+    near(k.V('SA +x [–]'), G);
+    // first order: every force of A, A0 and R is about the design value / 1.5 (the stiffness of the
+    // connections depends on their forces: not exactly)
+    for (const c of ['A +x', 'A0 −x', 'R −x']) {
+      near(k.H(c), dsg.H(c) / 1.5, 0.01);
+      const bk = k.r.combos.find((x) => x.name === c)!;
+      const bd = dsg.r.combos.find((x) => x.name === c)!;
+      for (let i = 0; i < bk.reactions!.length; i++) if (Math.abs(bd.reactions![i]) > 100) near(bk.reactions![i], bd.reactions![i] / 1.5, 0.02);
+    }
+  });
+
+  it('scaffold on one side or on both sides: chosen for all decks of the levels and brackets, and for new decks', () => {
+    const { d, top, br } = tower({ bracket: true });
+    expect(deckSpan(top)).toBeCloseTo(2.5, 6);
+    const one = withSides(d, 1);
+    expect(one.settings.sides).toBe(1);
+    expect(one.parts.filter((p) => p.deck).every((p) => p.deck!.sides === 1)).toBe(true);
+    expect(deckSpan(one.parts.find((p) => p.id === top.id)!)).toBeCloseTo(1.25, 6);
+    expect(deckSpan(one.parts.find((p) => p.id === br!.id)!)).toBeCloseTo(1.25, 6);
+    // parts without decks keep none
+    expect(one.parts.filter((p) => !p.deck).length).toBe(d.parts.filter((p) => !p.deck).length);
+    // new decks as chosen
+    expect(newDeck(one).sides).toBe(1);
+    expect(snap(one, art('UHV-2 200'), 1, 3.32)?.part.deck?.sides).toBe(1);
+    expect(newDeck(withSides(one, 2)).sides).toBeUndefined();
+    expect(withSides(one, 2).parts.filter((p) => p.deck).every((p) => deckSpan(p) === 2.5)).toBe(true);
+    // the service load follows: half on one side
+    const q = (x: Design) => designDoc(x).loads.find((l) => l.id === `${top.id}.q`)!.value;
+    expect(q(one)).toBeCloseTo(q(d) / 2, 6);
   });
 
   /**

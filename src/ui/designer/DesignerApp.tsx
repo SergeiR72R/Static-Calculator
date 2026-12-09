@@ -1,11 +1,11 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CATALOG, DEFAULT_FAMILIES, DESIGN_KINDS, FAMILIES, byArticle, type DesignKind } from '../../designer/catalog';
-import { ANCHOR_ANGLES, WORK_WIND, anchorAngle, ballastHolds, ballastToFind, cat, deckClass, deckSpan, designBom, designDoc, designIssues, exampleDesign, leastBallast, maxLoadClass, standards, type Placed } from '../../designer/design';
+import { ANCHOR_ANGLES, WORK_WIND, anchorAngle, newDeck, type Design, ballastHolds, ballastToFind, cat, deckClass, deckSpan, designBom, designDoc, designIssues, exampleDesign, leastBallast, maxLoadClass, standards, type Placed } from '../../designer/design';
 import { useDesigner } from '../../designer/store';
 import { LOAD_CLASSES } from '../../scaffold/catalog';
 import { analyzeScaffold } from '../../scaffold/structure';
 import { buildScaffoldModel } from '../../scaffold/model';
-import { DEFAULT_ANALYSIS } from '../../scaffold/analysis';
+import { DEFAULT_ANALYSIS, type ScaffoldResult } from '../../scaffold/analysis';
 import { analyzeScaffoldParallel } from '../../scaffold/parallel';
 import { assessScaffold } from '../../scaffold/advice';
 import { Button, Card, CheckField, FoldCard, FoldState, HelpTip, NumberField, SelectField, TextField, cx } from '../common';
@@ -198,7 +198,7 @@ function Properties({ selected, setSelected }: { selected: string[]; setSelected
   const setDeck = (patch: Partial<NonNullable<Placed['deck']>> | null) =>
     dz.edit((dd) => ({
       ...dd,
-      parts: dd.parts.map((x) => (selected.includes(x.id) && (cat(x).kind === 'ledger' || cat(x).kind === 'bracket') ? { ...x, deck: patch === null ? undefined : { width: x.deck?.width ?? dd.settings.field, work: x.deck?.work ?? false, cls: x.deck?.cls ?? dd.settings.loadClass, ...patch } } : x)),
+      parts: dd.parts.map((x) => (selected.includes(x.id) && (cat(x).kind === 'ledger' || cat(x).kind === 'bracket') ? { ...x, deck: patch === null ? undefined : { ...newDeck(dd), ...x.deck, ...patch } } : x)),
     }));
   const std = standards(d).find((s) => s.part.id === p.id);
   return (
@@ -383,6 +383,21 @@ function FamiliesCard() {
   );
 }
 
+/**
+ * Analysis of the section (with the weight `kg` of a ballast without one): design values, or the
+ * characteristic values of the same combinations (γ = 1.0)
+ */
+async function analyseDesign(d: Design, kg: number | undefined, characteristic: boolean, progress: (pr: { done: number; total: number }) => void) {
+  const s = d.settings;
+  // (the loads of the decks and the wind on the field width come with the section: designDoc)
+  const opt = { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? WORK_WIND : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dhbLoad: 0, spliceNoTension: s.secured === false, dirs: ['x' as const], diagrams: true, calm: true, gFavW: true, ...(characteristic ? { characteristic: true } : {}) };
+  const { doc, loads, fixings, hanging } = designDoc(d, kg);
+  const st = analyzeScaffold(doc, { tol: 0.02 });
+  const model = buildScaffoldModel(st, loads, [], { fixings, plane: true, planLoads: false, capByArticle: true, hanging });
+  const result: ScaffoldResult = await analyzeScaffoldParallel(model, opt, progress);
+  return { result, notes: model.notes };
+}
+
 export default function DesignerApp() {
   const fmt = useFmt();
   const dz = useDesigner();
@@ -402,16 +417,7 @@ export default function DesignerApp() {
     setBusy(fmt.t('designer.calc.model'));
     await new Promise((r) => setTimeout(r, 20));
     try {
-      const s = d.settings;
-      // (the loads of the decks and the wind on the field width come with the section: designDoc)
-      const opt = { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? WORK_WIND : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dhbLoad: 0, spliceNoTension: s.secured === false, dirs: ['x' as const], diagrams: true, calm: true, gFavW: true };
-      const solve = async (kg: number | undefined, label: (pr: { done: number; total: number }) => string) => {
-        const { doc, loads, fixings, hanging } = designDoc(d, kg);
-        const st = analyzeScaffold(doc, { tol: 0.02 });
-        const model = buildScaffoldModel(st, loads, [], { fixings, plane: true, planLoads: false, capByArticle: true, hanging });
-        const result = await analyzeScaffoldParallel(model, opt, (pr) => setBusy(label(pr)));
-        return { result, notes: model.notes };
-      };
+      const solve = (kg: number | undefined, label: (pr: { done: number; total: number }) => string) => analyseDesign(d, kg, false, (pr) => setBusy(label(pr)));
       // ballast without a weight: the least weight that holds the section down (no base in tension,
       // no loss of stability), then the result with it
       let gmin: number | null | undefined;
@@ -422,7 +428,9 @@ export default function DesignerApp() {
         });
       }
       const { result, notes } = await solve(gmin ?? undefined, (pr) => fmt.t('designer.calc.progress', { done: pr.done, total: pr.total }));
-      dz.setRun({ result, notes, design: d, ...(gmin !== undefined ? { gmin } : {}) });
+      // the characteristic values too, when they are shown
+      const charResult = dz.view.values === 'char' ? (await analyseDesign(d, gmin ?? undefined, true, (pr) => setBusy(fmt.t('designer.calc.char', { done: pr.done, total: pr.total })))).result : undefined;
+      dz.setRun({ result, notes, design: d, ...(gmin !== undefined ? { gmin } : {}), ...(charResult ? { charResult } : {}) });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -430,6 +438,22 @@ export default function DesignerApp() {
   };
 
   const fresh = run && !stale ? run : null;
+  // characteristic values chosen after the analysis: calculated for the section of the result
+  const wantChar = dz.view.values === 'char' && !!fresh && !fresh.charResult && !busy && !error;
+  useEffect(() => {
+    if (!wantChar || !fresh) return;
+    const r = fresh;
+    setBusy(fmt.t('designer.calc.char', { done: 0, total: 1 }));
+    analyseDesign(r.design, r.gmin ?? undefined, true, (pr) => setBusy(fmt.t('designer.calc.char', { done: pr.done, total: pr.total })))
+      .then(({ result }) => {
+        if (useDesigner.getState().run === r) dz.setRun({ ...r, charResult: result });
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantChar]);
+  // the forces shown: design values (those of the checks) or characteristic values
+  const shown = fresh ? (dz.view.values === 'char' ? (fresh.charResult ?? null) : fresh.result) : null;
   const eta = useMemo(() => {
     if (!fresh) return null;
     // the parts by their own checks; nodes and joints of the standards are shown at their place
@@ -453,9 +477,9 @@ export default function DesignerApp() {
         : [],
     [fresh, view.points, view.threshold],
   );
-  const reactions = fresh && view.reactions ? fresh.result.bases : [];
-  const shear = fresh && view.shear ? (fresh.result.shear ?? []) : [];
-  const anchorForces = useMemo(() => (fresh && view.reactions ? new Map(fresh.result.fixings.map((f) => [f.id, f.F])) : undefined), [fresh, view.reactions]);
+  const reactions = shown && view.reactions ? shown.bases : [];
+  const shear = shown && view.shear ? (shown.shear ?? []) : [];
+  const anchorForces = useMemo(() => (shown && view.reactions ? new Map(shown.fixings.map((f) => [f.id, f.F])) : undefined), [shown, view.reactions]);
   const assessment = useMemo(() => {
     const zs = d.parts.flatMap((p) => [p.z, p.z2 ?? p.z]);
     const xs = standards(d).map((s) => s.x);
@@ -552,6 +576,21 @@ export default function DesignerApp() {
           }
         >
           <p className="mb-2 text-xs text-slate-600 dark:text-slate-300">{fmt.t('designer.intro')}</p>
+          <div className="mb-2 flex flex-wrap items-end gap-2">
+            <SelectField
+              className="w-full max-w-sm"
+              label={fmt.t('designer.values.label')}
+              help="designer.values"
+              value={dz.view.values ?? 'design'}
+              onChange={(v) => dz.setView({ values: v })}
+              testId="designer-values"
+              options={[
+                { value: 'design', label: fmt.t('designer.values.design') },
+                { value: 'char', label: fmt.t('designer.values.char') },
+              ]}
+            />
+            {dz.view.values === 'char' && <span className="pb-1.5 text-[11px] text-slate-500">{fmt.t('designer.values.note')}</span>}
+          </div>
           <DesignCanvas tool={tool} setTool={setTool} selected={selected} setSelected={setSelected} eta={eta} points={points} reactions={reactions} anchorForces={anchorForces} shear={shear} unstable={unstable} gmin={fresh ? fresh.gmin : undefined} />
           {eta && (
             <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
@@ -641,6 +680,17 @@ export default function DesignerApp() {
               onChange={(v) => dz.setSettings({ loadClass: Number(v) })}
             />
             <NumberField label={fmt.t('scaffold.loads.g')} q="areaLoad" showUnit value={s.g} onChange={(v) => dz.setSettings({ g: Math.max(0, v) })} help="scaffold.g" testId="designer-g" />
+            <SelectField
+              label={fmt.t('designer.sidesAll')}
+              help="designer.sidesAll"
+              value={s.sides === 1 ? '1' : '2'}
+              testId="designer-sides-all"
+              options={[
+                { value: '2', label: fmt.t('designer.sidesAllBoth') },
+                { value: '1', label: fmt.t('designer.sidesAllOne') },
+              ]}
+              onChange={(v) => dz.setSides(v === '1' ? 1 : 2)}
+            />
             <NumberField label={fmt.t('designer.field')} q="length" showUnit value={s.field} onChange={(v) => dz.setSettings({ field: Math.max(0, v) })} help="designer.field" testId="designer-field" />
             <SelectField
               label={fmt.t('scaffold.site.exposure')}

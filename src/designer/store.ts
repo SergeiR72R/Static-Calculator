@@ -7,7 +7,7 @@ import { storage } from '../state/persist';
 import type { ScaffoldResult } from '../scaffold/analysis';
 import type { ModelNote } from '../scaffold/model';
 import { DEFAULT_FAMILIES, FAMILIES } from './catalog';
-import { DEFAULT_SETTINGS, emptyDesign, fitBallastOn, orphanClamps, type Design, type DesignAnchor, type DesignBallast, type DesignSettings, type Placed } from './design';
+import { DEFAULT_SETTINGS, emptyDesign, withSides, fitBallastOn, orphanClamps, type Design, type DesignAnchor, type DesignBallast, type DesignSettings, type Placed } from './design';
 
 const KEY = 'balken.designer';
 const FAM_KEY = 'balken.designer.families';
@@ -25,8 +25,13 @@ export interface DesignView {
   shear: boolean;
   /** ledgers set between two standards at any height (clamp rosettes UEV where there is no rosette) */
   ledgerFree?: boolean;
+  /**
+   * forces, reactions and anchor forces shown: design values (GZT, γ = 1.5 — those of the checks) or
+   * characteristic values (γ = 1.0, as a hand calculation without partial factors)
+   */
+  values?: 'design' | 'char';
 }
-export const DEFAULT_VIEW: DesignView = { points: 'all', threshold: 0.5, reactions: true, shear: true, ledgerFree: false };
+export const DEFAULT_VIEW: DesignView = { points: 'all', threshold: 0.5, reactions: true, shear: true, ledgerFree: false, values: 'design' };
 const UNDO = 100;
 
 export interface DesignRun {
@@ -39,6 +44,8 @@ export interface DesignRun {
    * needed), null when no weight up to the limit holds the section; the result is with this weight
    */
   gmin?: number | null;
+  /** the same section with the characteristic values (γ = 1.0), calculated when they are shown */
+  charResult?: ScaffoldResult;
 }
 
 interface DesignerState {
@@ -70,6 +77,8 @@ interface DesignerState {
   addBallast: (b: Omit<DesignBallast, 'id'>) => string;
   updateBallast: (id: string, patch: Partial<DesignBallast>) => void;
   setSettings: (s: Partial<DesignSettings>) => void;
+  /** decks on one side or on both sides of the section: the setting and every deck (levels, brackets) */
+  setSides: (sides: 1 | 2) => void;
   setName: (name: string) => void;
   undo: () => void;
   redo: () => void;
@@ -252,6 +261,7 @@ export const useDesigner = create<DesignerState>()((set, get) => ({
   },
   updateBallast: (id, patch) => get().edit((d) => ({ ...d, ballast: (d.ballast ?? []).map((b) => (b.id === id ? fitBallastOn(d, { ...b, ...patch }) : b)) })),
   setSettings: (s) => get().edit((d) => ({ ...d, settings: { ...d.settings, ...s } })),
+  setSides: (sides) => get().edit((d) => withSides(d, sides)),
   setName: (name) => get().edit((d) => ({ ...d, name })),
   undo: () => {
     const { past, design, future } = get();

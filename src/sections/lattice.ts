@@ -328,7 +328,7 @@ export const FLEX = {
  * Web members of the ULS Flex elements, relative to the left system point (axis of the standard or
  * connector) of the element: verticals (x) and diagonals ([x top, x bottom]).
  */
-const FLEX_WEB: Record<string, { verts: number[]; diags: [number, number][] }> = {
+export const FLEX_WEB: Record<string, { verts: number[]; diags: [number, number][] }> = {
   end: { verts: [0.125, 0.375], diags: [[0.177, 0.3229]] },
   '1': {
     verts: [0.125, 0.875],

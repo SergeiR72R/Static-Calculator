@@ -7,7 +7,7 @@ import { storage } from '../state/persist';
 import type { ScaffoldResult } from '../scaffold/analysis';
 import type { ModelNote } from '../scaffold/model';
 import { DEFAULT_FAMILIES, FAMILIES } from './catalog';
-import { DEFAULT_SETTINGS, emptyDesign, withSides, fitBallastOn, orphanClamps, type Design, type DesignAnchor, type DesignBallast, type DesignSettings, type Placed } from './design';
+import { DEFAULT_SETTINGS, emptyDesign, withSides, fitBallastOn, orphanClamps, type Design, type DesignAnchor, type DesignBallast, type DesignLoad, type DesignSettings, type Placed } from './design';
 
 const KEY = 'balken.designer';
 const FAM_KEY = 'balken.designer.families';
@@ -46,6 +46,8 @@ export interface DesignRun {
   gmin?: number | null;
   /** the same section with the characteristic values (γ = 1.0), calculated when they are shown */
   charResult?: ScaffoldResult;
+  /** ULS Flex girders checked in the beam calculator: utilisation and parts */
+  girders?: { key: string; name: string; eta: number; parts: string[] }[];
 }
 
 interface DesignerState {
@@ -76,6 +78,9 @@ interface DesignerState {
   /** a ballast on a ledger or bracket; its id */
   addBallast: (b: Omit<DesignBallast, 'id'>) => string;
   updateBallast: (id: string, patch: Partial<DesignBallast>) => void;
+  /** a point load on a part (P1, P2 …); its id */
+  addLoad: (l: Omit<DesignLoad, 'id'>) => string;
+  updateLoad: (id: string, patch: Partial<DesignLoad>) => void;
   setSettings: (s: Partial<DesignSettings>) => void;
   /** decks on one side or on both sides of the section: the setting and every deck (levels, brackets) */
   setSides: (sides: 1 | 2) => void;
@@ -95,6 +100,7 @@ function normalise(d: Design): Design {
     ...d,
     anchors: d.anchors ?? [],
     ballast: d.ballast ?? [],
+    loads: d.loads ?? [],
     settings,
     parts: d.parts.map((p) => (p.deck && p.deck.cls === undefined ? { ...p, deck: { ...p.deck, cls: settings.loadClass } } : p)),
   };
@@ -130,8 +136,8 @@ function loadFamilies(): string[] {
     }
     const f = JSON.parse(storage.get(FAM_KEY) ?? 'null') as string[] | null;
     if (Array.isArray(f)) {
-      // series added to the catalogue later: shown once (the clamp rosettes UEV, the base standards UVB 25 / 50)
-      const added = ['UEV', 'UVB 25/50'].filter((x) => !f.includes(x) && !storage.get(`${FAM_KEY}.${x}`));
+      // series added to the catalogue later: shown once (the clamp rosettes UEV, the base standards UVB 25 / 50, ULS Flex)
+      const added = ['UEV', 'UVB 25/50', 'ULS Flex'].filter((x) => !f.includes(x) && !storage.get(`${FAM_KEY}.${x}`));
       for (const x of added) storage.set(`${FAM_KEY}.${x}`, '1');
       return [...f, ...added].filter((x) => FAMILIES.some((y) => y.id === x));
     }
@@ -239,6 +245,8 @@ export const useDesigner = create<DesignerState>()((set, get) => ({
         anchors: d.anchors.filter((a) => !ids.includes(a.part) && !ids.includes(a.id)),
         // ballast selected itself or on a removed part
         ballast: (d.ballast ?? []).filter((b) => !ids.includes(b.part) && !ids.includes(b.id)),
+        // point loads selected themselves or on a removed part
+        loads: (d.loads ?? []).filter((l) => !ids.includes(l.part) && !ids.includes(l.id)),
       };
     }),
   addAnchor: (a) =>
@@ -266,6 +274,15 @@ export const useDesigner = create<DesignerState>()((set, get) => ({
     return id;
   },
   updateBallast: (id, patch) => get().edit((d) => ({ ...d, ballast: (d.ballast ?? []).map((b) => (b.id === id ? fitBallastOn(d, { ...b, ...patch }) : b)) })),
+  addLoad: (l) => {
+    const id = nextId(
+      (get().design.loads ?? []).map((x) => x.id),
+      'P',
+    );
+    get().edit((d) => ({ ...d, loads: [...(d.loads ?? []), { ...l, id }] }));
+    return id;
+  },
+  updateLoad: (id, patch) => get().edit((d) => ({ ...d, loads: (d.loads ?? []).map((l) => (l.id === id ? { ...l, ...patch } : l)) })),
   setSettings: (s) => get().edit((d) => ({ ...d, settings: { ...d.settings, ...s } })),
   setSides: (sides) => get().edit((d) => withSides(d, sides)),
   setName: (name) => get().edit((d) => ({ ...d, name })),

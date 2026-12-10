@@ -382,6 +382,19 @@ describe('checks of the PERI report (Balkenrechner tests)', () => {
     expect(it2.flex!.loads[0].pos).toBe('D');
     expect(it2.eta).toBeCloseTo(1, 6);
   });
+
+  it('ULS Flex: uniform loads on parts of the span side by side are not added up (decks per element)', () => {
+    // 4 m of 2 × 150: the permissible q 4.124 kN/m as two loads, one on each element
+    const m = girder('ULSFLEX', 4, [0, 4], [udl('Q', 0, 1.75, 4.124), udl('Q', 1.75, 4, 4.124)], { flex: [1.5, 1.5] });
+    const an = analyze(m);
+    const it = runChecks(an, computeView(an, { type: 'envelope' })!)!.peri[0].items.find((i) => i.key === 'flexTable')!;
+    expect(it.eta).toBeCloseTo(1, 6);
+    // overlapping loads add up where they act together
+    const m2 = girder('ULSFLEX', 4, [0, 4], [udl('Q', 0, 4, 2.062), udl('Q', 1, 3, 2.062)], { flex: [1.5, 1.5] });
+    const an2 = analyze(m2);
+    const it2 = runChecks(an2, computeView(an2, { type: 'envelope' })!)!.peri[0].items.find((i) => i.key === 'flexTable')!;
+    expect(it2.eta).toBeCloseTo(1, 6);
+  });
 });
 
 describe('PERI RSTAB model ULS 70 (8.25 m, standards at 1.625 / 6.625 m, 10 kN at 5.125 m, self weight)', () => {

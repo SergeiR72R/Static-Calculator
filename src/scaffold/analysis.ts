@@ -102,7 +102,7 @@ export const GAMMA_G_FAV = 0.9;
 /** partial factor for all actions (EN 12811-1, 10.3.2) */
 export const GAMMA_F = 1.5;
 
-export type CheckKind = 'conn' | 'node' | 'rosette' | 'tube' | 'buckling' | 'joint' | 'ledger' | 'bracket' | 'diagonal' | 'anchor' | 'coupler' | 'uplift' | 'jack' | 'unstable' | 'stability' | 'fixing' | 'scaffoldTube' | 'deck';
+export type CheckKind = 'conn' | 'node' | 'rosette' | 'tube' | 'buckling' | 'joint' | 'ledger' | 'bracket' | 'diagonal' | 'anchor' | 'coupler' | 'uplift' | 'jack' | 'unstable' | 'stability' | 'fixing' | 'scaffoldTube' | 'deck' | 'girder';
 
 export interface PartCheck {
   part: string;
@@ -238,6 +238,8 @@ export interface ScaffoldResult {
   beamSupports: { part: string; node: number; V: number }[];
   /** beams SRU / RCS: what stands on them and their supports (design values, envelope) */
   beams: BeamResult[];
+  /** ULS Flex girders: the same (part: the first part of the girder); the line loads along them not included */
+  girders?: BeamResult[];
   /** loaded level and total loads (characteristic), N */
   level: number;
   totalG: number;
@@ -834,7 +836,7 @@ function solveCombo(fr: Frame3, model: ScaffoldModel, loads0: Loads3, secondOrde
     // standard joints: open under tension, closed again under compression
     if (spliceNoTension)
       for (let k = 0; k < nM; k++) {
-        if (!members[k].joint || !r.members[k] || jflips[k] >= 4) continue;
+        if (!members[k].joint || members[k].bolted || !r.members[k] || jflips[k] >= 4) continue;
         const N = r.members[k]!.N;
         const want = jopen[k] ? N > 0 : N > LIFT_TOL;
         if (want !== !!jopen[k]) {
@@ -1103,11 +1105,19 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
   // beams: vertical component of the local axes of their members
   const beamRes: BeamResult[] = [];
   const beamOf: { car: number; res: BeamResult }[] = [];
+  const girderRes: BeamResult[] = [];
   model.carriers.forEach((c, k) => {
-    if (c.kind !== 'beam' || !c.points) return;
+    if ((c.kind !== 'beam' && c.kind !== 'girder') || !c.points) return;
     const res: BeamResult = { part: c.part, length: c.length, points: c.points.map((p) => ({ t: p.t, support: p.support, F: 0, combo: '' })) };
-    beamRes.push(res);
+    (c.kind === 'beam' ? beamRes : girderRes).push(res);
     beamOf.push({ car: k, res });
+  });
+  // members of the end panels of the girders: part of the girder (their forces at a node of the girder
+  // axis are no load on it)
+  const panelAt = new Map<number, number[]>();
+  members.forEach((m, k) => {
+    if (!m.panel) return;
+    for (const n of [frame.members[k].i, frame.members[k].j]) (panelAt.get(n) ?? panelAt.set(n, []).get(n)!).push(k);
   });
   const zAxis = (k: number): [number, number, number] => {
     const m = frame.members[k];
@@ -1550,7 +1560,7 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
       const c = model.carriers[car];
       c.points!.forEach((p, pi) => {
         let Fz = 0;
-        for (const k of c.members) {
+        for (const k of [...c.members, ...(c.kind === 'girder' ? (panelAt.get(p.node) ?? []) : [])]) {
           const mr = r.members[k];
           if (!mr) continue;
           const z = zAxis(k);
@@ -1633,6 +1643,7 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
       ...(opt.diagrams ? { shear: [...shearRes.values()] } : {}),
       beamSupports: [...beamSup.values()],
       beams: beamRes,
+      ...(girderRes.length ? { girders: girderRes } : {}),
       level,
       totalG,
       totalQ,
@@ -1685,6 +1696,7 @@ export function mergeResults(parts: ScaffoldResult[], order: string[]): Scaffold
   const shear = new Map<number, ShearDiagram>();
   const beamSup = new Map<number, { part: string; node: number; V: number }>();
   const beams: BeamResult[] = first.beams.map((b) => ({ ...b, points: b.points.map((p) => ({ ...p, F: -Infinity })) }));
+  const girders: BeamResult[] | undefined = first.girders?.map((b) => ({ ...b, points: b.points.map((p) => ({ ...p, F: -Infinity })) }));
   const unstable = new Set<string>();
   let factorisations = 0;
   const pcg: [number, number] = [0, 0];
@@ -1737,12 +1749,18 @@ export function mergeResults(parts: ScaffoldResult[], order: string[]): Scaffold
         if (p.F > q.F) [q.F, q.combo] = [p.F, p.combo];
       }),
     );
+    r.girders?.forEach((b, k) =>
+      b.points.forEach((p, i) => {
+        const q = girders![k].points[i];
+        if (p.F > q.F) [q.F, q.combo] = [p.F, p.combo];
+      }),
+    );
     for (const u of r.unstable) unstable.add(u);
     factorisations += r.factorisations;
     pcg[0] += r.pcg[0];
     pcg[1] += r.pcg[1];
   }
-  for (const b of beams) for (const p of b.points) if (!Number.isFinite(p.F)) p.F = 0;
+  for (const b of [...beams, ...(girders ?? [])]) for (const p of b.points) if (!Number.isFinite(p.F)) p.F = 0;
   const eta: Record<string, number> = {};
   for (const c of best.values()) eta[c.part] = Math.max(eta[c.part] ?? 0, c.eta);
   const combos = parts.flatMap((r) => r.combos).sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
@@ -1758,6 +1776,7 @@ export function mergeResults(parts: ScaffoldResult[], order: string[]): Scaffold
     ...(first.shear ? { shear: [...shear.values()] } : {}),
     beamSupports: [...beamSup.values()],
     beams,
+    ...(girders ? { girders } : {}),
     unstable: [...unstable],
     factorisations,
     pcg,

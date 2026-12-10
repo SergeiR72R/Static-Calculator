@@ -1120,7 +1120,8 @@
         "unstable": "Nicht gehalten (Mechanismus)",
         "stability": "Stabilitätsverlust (Theorie II. Ordnung)",
         "fixing": "Befestigung am Bauwerk",
-        "bracket": "Konsole (Rohr und Strebe)"
+        "bracket": "Konsole (Rohr und Strebe)",
+        "girder": "ULS Flex Träger (PERI-Tabelle / Stäbe)"
       },
       "bases": "Fußpunkte: {n}",
       "basesMax": "Größte Vertikalkraft {v}, Horizontalkraft {h} (Bemessungswerte).",
@@ -1666,6 +1667,26 @@
         "what": "Ob der Schnitt ein Rahmen innerhalb einer Feldreihe ist (Beläge beidseitig) oder ein Endrahmen (Beläge nur auf einer Seite).",
         "why": "Die Lasteinzugsbreite der Riegel und Konsolen hängt davon ab: beidseitig die Hälfte zweier Felder, einseitig die Hälfte eines Feldes.",
         "effect": "Die Wahl gilt für alle Beläge des Schnitts – alle Ebenen und Konsolen – und für neue Beläge. Einzelne Beläge lassen sich danach in den Eigenschaften anders einstellen."
+      },
+      "loadF": {
+        "what": "Charakteristischer Wert der Einzellast.",
+        "why": "Ein Aufbau, eine Winde oder abgesetztes Material über die Belaglast hinaus.",
+        "effect": "Wirkt in jeder Kombination mit ihrem Teilsicherheitsbeiwert (G 1,35 / 1,0, Q 1,5) wie die Belaglasten. Vertikal: positiv nach unten."
+      },
+      "loadCase": {
+        "what": "Ständige (G) oder veränderliche (Q) Last.",
+        "why": "Bestimmt den Teilsicherheitsbeiwert und ob die Last fehlen darf.",
+        "effect": "G: 1,35 (1,0 wo günstig), immer vorhanden. Q: 1,5, wirkt mit den Nutzlasten der Beläge."
+      },
+      "loadDir": {
+        "what": "Vertikal oder horizontal in der Schnittebene.",
+        "why": "Eine Horizontalkraft (Seilzug, Abstützung) belastet Aussteifung und Anker.",
+        "effect": "Horizontal: wirkt in jeder Kombination in Richtung des Windes bzw. der Ersatzlast (beide Richtungen werden geprüft)."
+      },
+      "loadPos": {
+        "what": "Ort der Last entlang des Bauteils.",
+        "why": "Eine Last in Feldmitte biegt Riegel oder Träger am stärksten; am Knoten geht sie direkt in den Stiel.",
+        "effect": "Die Last bleibt immer auf ihrem Bauteil. Auf einem ULS Flex Träger wird eine Last am Verbinder mit der Einzellast der PERI-Tabelle an dieser Stelle nachgewiesen."
       }
     },
     "tent": {
@@ -1686,7 +1707,8 @@
       "select": "Auswahl",
       "anchor": "Anker",
       "tube": "Rohr mit Kupplungen",
-      "ballast": "Ballast"
+      "ballast": "Ballast",
+      "load": "Einzellast"
     },
     "undo": "Rückgängig",
     "redo": "Wiederholen",
@@ -1736,7 +1758,18 @@
       "gminZero": "Kein Ballast nötig",
       "gminTake": "Übernehmen",
       "ballastW": "Länge des Ballasts",
-      "ballastX": "Mitte des Ballasts, x"
+      "ballastX": "Mitte des Ballasts, x",
+      "loads": "Einzellasten: {n}",
+      "loadOn": "auf {part}",
+      "loadF": "Kraft",
+      "loadCase": "Lastfall",
+      "loadG": "Ständig (G)",
+      "loadQ": "Veränderlich (Q)",
+      "loadDir": "Richtung",
+      "loadDown": "Vertikal (+ nach unten, − nach oben)",
+      "loadSide": "Horizontal (mit Wind / Ersatzlast)",
+      "loadPos": "Abstand vom linken Ende (L = {L} m)",
+      "loadPosUp": "Höhe über dem unteren Ende (L = {L} m)"
     },
     "settings": "Lasten und Bedingungen",
     "name": "Name des Schnitts",
@@ -1756,7 +1789,9 @@
       "tube": "Rohre und Kupplungen",
       "spigot": "Zapfen auf Riegel",
       "ubl": "Riegeldiagonalen (UBL)",
-      "clamp": "Klemmrosetten"
+      "clamp": "Klemmrosetten",
+      "girder": "ULS Flex Gitterträger",
+      "connector": "ULS Flex Verbinder"
     },
     "hint": {
       "part": "Klick – Teil an der gezeigten Stelle setzen. Esc – Werkzeug verlassen.",
@@ -1768,14 +1803,16 @@
       "paste": "Einfügen: die Gruppe folgt dem Zeiger (0,25 m, in der Höhe 0,5 m – Rosetten im Raster). Klick – setzen, mehrmals möglich; Esc – beenden.",
       "anchor2": "Anker: Zeiger zur Wand führen – links vom Stiel (Wand links) oder rechts (Wand rechts); Klick – setzen, Esc – abbrechen.",
       "clamps": "Klick setzt den Riegel; wo keine Rosette ist, wird eine Klemmrosette UEV 180° gesetzt (mit dem Riegel angezeigt).",
-      "ballast": "Ballast: über einen Riegel oder eine Konsole klicken — der Block liegt darauf. Ohne Gewicht ermittelt das Programm G min."
+      "ballast": "Ballast: über einen Riegel oder eine Konsole klicken — der Block liegt darauf. Ohne Gewicht ermittelt das Programm G min.",
+      "load": "Einzellast: auf einen Riegel, eine Konsole, einen ULS Flex Träger, einen Stiel oder ein Rohr klicken — 1 kN veränderlich (Q) nach unten; in den Eigenschaften ändern."
     },
     "issue": {
       "noStandards": "Mindestens einen Stiel setzen.",
       "floating": "Stiele stehen auf nichts – Spindel oder anderen Stiel darunter setzen.",
       "noDecks": "Kein Belag: bei Riegeln oder Konsolen „Belag auf dem Teil“ wählen.",
       "noWork": "Nirgends Nutzlast: beim Belag wählen.",
-      "noBracing": "Weder Diagonalen noch Anker: der Schnitt ist horizontal nicht ausgesteift."
+      "noBracing": "Weder Diagonalen noch Anker: der Schnitt ist horizontal nicht ausgesteift.",
+      "flexEnds": "ULS Flex Träger nicht geschlossen: an jedes Ende gehört ein Endelement ULS 50 Flex in einem Stiel."
     },
     "calc": {
       "model": "Modell…",
@@ -1813,7 +1850,9 @@
     "ledgerFreeHint": "Der Riegel wird zwischen zwei Stielen im Abstand seiner Länge in beliebiger Höhe gesetzt; wo der Stiel keine Rosette hat, wird eine Klemmrosette UEV 180° gesetzt.",
     "why": {
       "clampNear": "Hier passt keine Klemmrosette: näher als 10 cm an einer Rosette des Stiels. Riegel an die Rosette oder weiter davon weg setzen.",
-      "clampEnd": "Hier passt keine Klemmrosette: näher als 10 cm am Ende des Stielrohrs (oder ein Basisstiel)."
+      "clampEnd": "Hier passt keine Klemmrosette: näher als 10 cm am Ende des Stielrohrs (oder ein Basisstiel).",
+      "flexRosettes": "Der Stiel hat hier keine zwei Rosetten im Abstand 0,5 m: ein ULS Flex Element wird in beide eingekeilt (Ober- und Untergurt).",
+      "flexEnd": "Das Endelement ULS 50 Flex wird mit seinem Kopf in die Rosetten eines Stiels eingehängt: an einem Stiel ansetzen."
     },
     "securedBolt": "mit Bolzen gesichert (zugfest)",
     "values": {

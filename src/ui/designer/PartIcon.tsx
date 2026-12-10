@@ -15,6 +15,8 @@ export const DESIGN_COLOR: Record<DesignKind, string> = {
   tube: KIND_COLOR.tube,
   spigot: '#0891b2',
   clamp: '#0d9488',
+  girder: KIND_COLOR.flexElement,
+  connector: KIND_COLOR.flexConnector,
 };
 
 const EDGE = '#475569';
@@ -195,6 +197,42 @@ function DrawnIcon({ part, size }: { part: CatalogPart; size: number }) {
           <rect x={26} y={34} width={12} height={7} rx={1.5} fill="#94a3b8" stroke={EDGE} strokeWidth={0.5} />
           <rect x={38} y={35.5} width={9} height={3} rx={0.8} fill="#cbd5e1" stroke={EDGE} strokeWidth={0.4} />
           <rect x={46} y={34} width={3} height={6} rx={0.6} fill="#64748b" stroke={EDGE} strokeWidth={0.4} />
+        </>
+      );
+      break;
+    case 'girder': {
+      // a lattice element: two rectangular chords, posts and diagonals; the end element with its heads
+      const end = part.flex === 'end';
+      const x0 = end ? 14 : 6;
+      const n = Math.round(part.L / 0.5);
+      const xs = Array.from({ length: n + 1 }, (_, k) => x0 + ((58 - x0) * k) / Math.max(n, 1));
+      body = (
+        <>
+          <rect x={x0} y={16} width={58 - x0} height={5} fill="#cbd5e1" stroke={EDGE} strokeWidth={0.5} />
+          <rect x={x0} y={43} width={58 - x0} height={5} fill="#cbd5e1" stroke={EDGE} strokeWidth={0.5} />
+          {xs.slice(0, -1).map((x, k) => (
+            <g key={k}>
+              <line x1={x + 2} y1={21} x2={x + 2} y2={43} stroke="#94a3b8" strokeWidth={2.4} />
+              <line x1={x + 2} y1={k % 2 ? 21 : 43} x2={xs[k + 1] - 2} y2={k % 2 ? 43 : 21} stroke="#94a3b8" strokeWidth={2} />
+            </g>
+          ))}
+          {end && (
+            <>
+              {head(x0, 18.5, -1)}
+              {head(x0, 45.5, -1)}
+            </>
+          )}
+        </>
+      );
+      break;
+    }
+    case 'connector':
+      // a short post with two rosettes at the chords
+      body = (
+        <>
+          {tubeV(32, 4, 60, 6)}
+          {rosette(32, 18, 0)}
+          {rosette(32, 46, 1)}
         </>
       );
       break;

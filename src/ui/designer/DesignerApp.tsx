@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CATALOG, DEFAULT_FAMILIES, DESIGN_KINDS, FAMILIES, byArticle, type DesignKind } from '../../designer/catalog';
-import { ANCHOR_ANGLES, WORK_WIND, anchorAngle, newDeck, type Design, ballastHolds, ballastToFind, cat, deckClass, deckSpan, designBom, designDoc, designIssues, exampleDesign, leastBallast, maxLoadClass, standards, type Placed } from '../../designer/design';
+import { ANCHOR_ANGLES, WORK_WIND, anchorAngle, loadMoved, loadPartLength, loadPos, newDeck, type Design, ballastHolds, ballastToFind, cat, deckClass, deckSpan, designBom, designDoc, designIssues, exampleDesign, leastBallast, maxLoadClass, standards, type Placed } from '../../designer/design';
 import { useDesigner } from '../../designer/store';
 import { LOAD_CLASSES } from '../../scaffold/catalog';
 import { analyzeScaffold } from '../../scaffold/structure';
@@ -8,6 +8,7 @@ import { buildScaffoldModel } from '../../scaffold/model';
 import { DEFAULT_ANALYSIS, type ScaffoldResult } from '../../scaffold/analysis';
 import { analyzeScaffoldParallel } from '../../scaffold/parallel';
 import { assessScaffold } from '../../scaffold/advice';
+import { designGirders } from '../../designer/girders';
 import { Button, Card, CheckField, FoldCard, FoldState, HelpTip, NumberField, SelectField, TextField, cx } from '../common';
 import { useFmt } from '../hooks';
 import { IconTrash, IconUndo, IconRedo } from '../icons';
@@ -93,7 +94,75 @@ function Properties({ selected, setSelected }: { selected: string[]; setSelected
   const parts = d.parts.filter((p) => selected.includes(p.id));
   const anchorsSel = d.anchors.filter((a) => selected.includes(a.id));
   const ballastSel = (d.ballast ?? []).filter((b) => selected.includes(b.id));
+  const loadsSel = (d.loads ?? []).filter((l) => selected.includes(l.id));
   const run = dz.run && dz.run.design === d ? dz.run : null;
+  if (!parts.length && !anchorsSel.length && !ballastSel.length && loadsSel.length)
+    return (
+      <div className="space-y-2 text-xs" data-testid="designer-props">
+        <div className="flex items-start justify-between gap-2">
+          <p className="font-semibold">{fmt.t('designer.props.loads', { n: loadsSel.length })}</p>
+          <Button
+            size="sm"
+            variant="danger"
+            onClick={() => {
+              dz.removeParts(selected);
+              setSelected([]);
+            }}
+            aria-label={fmt.t('designer.props.remove')}
+            data-testid="designer-remove"
+          >
+            <IconTrash />
+          </Button>
+        </div>
+        {loadsSel.map((l) => {
+          const vertical = (() => {
+            const p = d.parts.find((x) => x.id === l.part);
+            return !!p && ['standard', 'base'].includes(cat(p).kind);
+          })();
+          return (
+            <div key={l.id} className="space-y-1.5 rounded border border-slate-200 p-2 dark:border-slate-700">
+              <p className="num text-slate-500">
+                {l.id} · {fmt.t('designer.props.loadOn', { part: `${l.part} ${byArticle.get(d.parts.find((x) => x.id === l.part)?.article ?? '')?.name ?? ''}` })}
+              </p>
+              <NumberField label={fmt.t('designer.props.loadF')} q="force" value={l.F} onChange={(v) => dz.updateLoad(l.id, { F: v })} help="designer.loadF" testId={`designer-load-F-${l.id}`} />
+              <SelectField
+                label={fmt.t('designer.props.loadCase')}
+                help="designer.loadCase"
+                value={l.case}
+                testId={`designer-load-case-${l.id}`}
+                options={[
+                  { value: 'G', label: fmt.t('designer.props.loadG') },
+                  { value: 'Q', label: fmt.t('designer.props.loadQ') },
+                ]}
+                onChange={(v) => dz.updateLoad(l.id, { case: v as 'G' | 'Q' })}
+              />
+              <SelectField
+                label={fmt.t('designer.props.loadDir')}
+                help="designer.loadDir"
+                value={l.dir ?? 'z'}
+                testId={`designer-load-dir-${l.id}`}
+                options={[
+                  { value: 'z', label: fmt.t('designer.props.loadDown') },
+                  { value: 'x', label: fmt.t('designer.props.loadSide') },
+                ]}
+                onChange={(v) => dz.updateLoad(l.id, { dir: v === 'x' ? 'x' : undefined })}
+              />
+              <NumberField
+                label={fmt.t(vertical ? 'designer.props.loadPosUp' : 'designer.props.loadPos', { L: fmt.num(loadPartLength(d, l), 2) })}
+                q="length"
+                value={loadPos(d, l)}
+                onChange={(v) => {
+                  const m = loadMoved(d, l, v);
+                  dz.updateLoad(l.id, { x: m.x, z: m.z });
+                }}
+                help="designer.loadPos"
+                testId={`designer-load-pos-${l.id}`}
+              />
+            </div>
+          );
+        })}
+      </div>
+    );
   if (!parts.length && !anchorsSel.length && ballastSel.length)
     return (
       <div className="space-y-2 text-xs" data-testid="designer-props">
@@ -193,12 +262,13 @@ function Properties({ selected, setSelected }: { selected: string[]; setSelected
   if (!parts.length) return <p className="text-xs text-slate-500">{fmt.t('designer.props.none')}</p>;
   const p = parts[0];
   const c = cat(p);
-  const decked = parts.filter((x) => cat(x).kind === 'ledger' || cat(x).kind === 'bracket');
+  const deckable = (x: Placed) => cat(x).kind === 'ledger' || cat(x).kind === 'bracket' || cat(x).kind === 'girder';
+  const decked = parts.filter(deckable);
   const all = (f: (x: (typeof parts)[number]) => boolean) => decked.length > 0 && decked.every(f);
   const setDeck = (patch: Partial<NonNullable<Placed['deck']>> | null) =>
     dz.edit((dd) => ({
       ...dd,
-      parts: dd.parts.map((x) => (selected.includes(x.id) && (cat(x).kind === 'ledger' || cat(x).kind === 'bracket') ? { ...x, deck: patch === null ? undefined : { ...newDeck(dd), ...x.deck, ...patch } } : x)),
+      parts: dd.parts.map((x) => (selected.includes(x.id) && deckable(x) ? { ...x, deck: patch === null ? undefined : { ...newDeck(dd), ...x.deck, ...patch } } : x)),
     }));
   const std = standards(d).find((s) => s.part.id === p.id);
   return (
@@ -391,11 +461,20 @@ async function analyseDesign(d: Design, kg: number | undefined, characteristic: 
   const s = d.settings;
   // (the loads of the decks and the wind on the field width come with the section: designDoc)
   const opt = { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? WORK_WIND : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dhbLoad: 0, spliceNoTension: s.secured === false, dirs: ['x' as const], diagrams: true, calm: true, gFavW: true, ...(characteristic ? { characteristic: true } : {}) };
-  const { doc, loads, fixings, hanging } = designDoc(d, kg);
+  const { doc, loads, fixings, hanging, bolted } = designDoc(d, kg);
   const st = analyzeScaffold(doc, { tol: 0.02 });
-  const model = buildScaffoldModel(st, loads, [], { fixings, plane: true, planLoads: false, capByArticle: true, hanging });
+  const model = buildScaffoldModel(st, loads, [], { fixings, plane: true, planLoads: false, capByArticle: true, hanging, bolted });
   const result: ScaffoldResult = await analyzeScaffoldParallel(model, opt, progress);
-  return { result, notes: model.notes };
+  // ULS Flex girders: checked in the beam calculator with the forces of the frame on them; their
+  // utilisation is that of each of their parts
+  const girders = characteristic ? [] : designGirders(d, st, result);
+  for (const g of girders)
+    for (const part of g.parts) {
+      result.checks.push({ part, check: 'girder', eta: g.eta, combo: '', detail: `${g.key} ${g.name}` });
+      result.eta[part] = Math.max(result.eta[part] ?? 0, g.eta);
+    }
+  if (girders.length) result.checks.sort((a, b) => b.eta - a.eta);
+  return { result, notes: model.notes, girders: girders.map((g) => ({ key: g.key, name: g.name, eta: g.eta, parts: g.parts })) };
 }
 
 export default function DesignerApp() {
@@ -427,10 +506,10 @@ export default function DesignerApp() {
           return ballastHolds(r.result);
         });
       }
-      const { result, notes } = await solve(gmin ?? undefined, (pr) => fmt.t('designer.calc.progress', { done: pr.done, total: pr.total }));
+      const { result, notes, girders } = await solve(gmin ?? undefined, (pr) => fmt.t('designer.calc.progress', { done: pr.done, total: pr.total }));
       // the characteristic values too, when they are shown
       const charResult = dz.view.values === 'char' ? (await analyseDesign(d, gmin ?? undefined, true, (pr) => setBusy(fmt.t('designer.calc.char', { done: pr.done, total: pr.total })))).result : undefined;
-      dz.setRun({ result, notes, design: d, ...(gmin !== undefined ? { gmin } : {}), ...(charResult ? { charResult } : {}) });
+      dz.setRun({ result, notes, design: d, ...(girders.length ? { girders } : {}), ...(gmin !== undefined ? { gmin } : {}), ...(charResult ? { charResult } : {}) });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -490,6 +569,7 @@ export default function DesignerApp() {
       height: zs.length ? Math.max(...zs) - Math.min(...zs, 0) : 0,
       width: xs.length ? Math.max(...xs) - Math.min(...xs) : 0,
       held: d.anchors.length,
+      ...(run?.girders ? { girders: run.girders.map((g) => ({ key: `${g.key} ${g.name}`, eta: g.eta, parts: g.parts })) } : {}),
     });
   }, [run, d]);
   const checks = useMemo(() => {
@@ -520,6 +600,9 @@ export default function DesignerApp() {
             </ToolButton>
             <ToolButton on={tool.kind === 'ballast'} onClick={() => setTool({ kind: 'ballast' })} testId="designer-tool-ballast">
               {fmt.t('designer.tool.ballast')}
+            </ToolButton>
+            <ToolButton on={tool.kind === 'load'} onClick={() => setTool({ kind: 'load' })} testId="designer-tool-load">
+              {fmt.t('designer.tool.load')}
             </ToolButton>
           </div>
           <div className="mt-2 flex flex-wrap gap-1">

@@ -95,9 +95,9 @@ describe('structural model of the scaffold', () => {
     expect(m.notes).toEqual([]);
     const kinds = m.members.reduce<Record<string, number>>((a, x) => ((a[x.kind] = (a[x.kind] ?? 0) + 1), a), {});
     expect(kinds.ledger).toBe(16);
-    // two girders: the top chord in three pieces (end panels 0.5 m) and per end bottom chord, post
-    // and diagonal of the end panel
-    expect(kinds.girder).toBe(2 * (3 + 2 * 3));
+    // two girders: the top chord in four pieces (a node at each connector: 0.5, 2.0, 3.5 m) and per
+    // end bottom chord, post and diagonal of the end panel
+    expect(kinds.girder).toBe(2 * (4 + 2 * 3));
     expect(kinds.ubk).toBe(4);
     // rosettes 6 mm: ledgers at the base standard UVB 24 (Ø48.3×3.6): variant 2b, above (Ø48.3×3.2): 2a
     const conns = m.members.filter((x) => x.kind === 'ledger').map((x) => x.conn!.join());

@@ -1,16 +1,47 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { byArticle } from '../../designer/catalog';
-import { anchorAngle, ballastAt, ballastBase, cat, deckClass, designDoc, ends, hit, rosettes, seats, sideLines, snap, standards, tubePoint, type Candidate, type Design, type DesignBallast, type Placed } from '../../designer/design';
+import { byArticle, FLEX_H } from '../../designer/catalog';
+import { anchorAngle, ballastAt, ballastBase, cat, connectors, deckClass, designDoc, ends, hit, LOAD_F, loadAt, rosettes, seats, sideLines, snap, standards, tubePoint, type Candidate, type Design, type DesignBallast, type DesignLoad, type Placed } from '../../designer/design';
 import { useDesigner } from '../../designer/store';
 import { useFmt } from '../hooks';
 import { DESIGN_COLOR } from './PartIcon';
 
-/** the tool of the canvas: select, a catalogue part (article), a tube on couplers, an anchor */
-export type Tool = { kind: 'select' } | { kind: 'part'; article: string } | { kind: 'tube' } | { kind: 'anchor' } | { kind: 'ballast' } | { kind: 'paste' };
+/** the tool of the canvas: select, a catalogue part (article), a tube on couplers, an anchor, a ballast, a point load */
+export type Tool = { kind: 'select' } | { kind: 'part'; article: string } | { kind: 'tube' } | { kind: 'anchor' } | { kind: 'ballast' } | { kind: 'load' } | { kind: 'paste' };
 
 /** height of a ballast as drawn, m */
 const BALLAST_H = 0.45;
 const BALLAST_COLOR = '#a16207';
+const LOAD_COLOR = '#ea580c';
+/** length of the arrow of a point load as drawn, px */
+const LOAD_PX = 40;
+
+/** point load: an arrow onto its point (downwards, upwards; horizontal: both ways, the direction of the
+ * wind), its force */
+function LoadMark({ id, x, y, dir, up, on, ghost, label }: { id: string; x: number; y: number; dir: 'z' | 'x'; up?: boolean; on?: boolean; ghost?: boolean; label: string }) {
+  const color = ghost ? '#16a34a' : on ? '#d946ef' : LOAD_COLOR;
+  const L = LOAD_PX;
+  const head = (tx: number, ty: number, ux: number, uy: number) => `M ${tx - ux * 7 - uy * 4} ${ty - uy * 7 + ux * 4} L ${tx} ${ty} L ${tx - ux * 7 + uy * 4} ${ty - uy * 7 - ux * 4}`;
+  return (
+    <g data-testid={ghost ? 'designer-load-ghost' : `designer-load-${id}`} opacity={ghost ? 0.8 : 1}>
+      {dir === 'x' ? (
+        <>
+          <line x1={x - L} y1={y} x2={x - 2} y2={y} stroke={color} strokeWidth={2.2} strokeDasharray={ghost ? '5 3' : undefined} />
+          <path d={head(x - 2, y, 1, 0)} fill="none" stroke={color} strokeWidth={2.2} />
+          <path d={head(x - L, y, -1, 0)} fill="none" stroke={color} strokeWidth={2.2} />
+        </>
+      ) : (
+        <>
+          <line x1={x} y1={y - L} x2={x} y2={y - 2} stroke={color} strokeWidth={2.2} strokeDasharray={ghost ? '5 3' : undefined} />
+          {up ? <path d={head(x, y - L, 0, -1)} fill="none" stroke={color} strokeWidth={2.2} /> : <path d={head(x, y - 2, 0, 1)} fill="none" stroke={color} strokeWidth={2.2} />}
+        </>
+      )}
+      <circle cx={x} cy={y} r={2.5} fill={color} />
+      <text x={dir === 'x' ? x - L / 2 : x + 6} y={dir === 'x' ? y - 6 : y - L + 8} textAnchor={dir === 'x' ? 'middle' : 'start'} className="text-[10px] font-semibold" fill={color} stroke="#fff" strokeWidth={2.5} paintOrder="stroke" data-testid={ghost ? undefined : `designer-load-label-${id}`}>
+        {label}
+      </text>
+    </g>
+  );
+}
 
 /** side of the wall from the point of the anchor to the pointer: left (180°) or right (0°) */
 const angleTo = (p: { x: number; z: number }, x: number) => (x < p.x ? 180 : 0);
@@ -178,6 +209,14 @@ export function DesignCanvas({
   }, [cand, d]);
   const tp = (tool.kind === 'tube' || tool.kind === 'anchor') && ptr ? tubePoint(d, ptr.x, ptr.z) : null;
   const ballastGhost = tool.kind === 'ballast' && ptr ? ballastAt(d, ptr.x, ptr.z) : null;
+  const loadReach = Math.max(0.12, 14 / v.s);
+  const loadGhost = tool.kind === 'load' && ptr ? loadAt(d, ptr.x, ptr.z, loadReach) : null;
+  /** the point load under a point (its arrow as drawn) */
+  const loadHit = (x: number, z: number) => {
+    const r = Math.max(0.05, 6 / v.s);
+    const L = LOAD_PX / v.s;
+    return (d.loads ?? []).find((l) => (l.dir === 'x' ? Math.abs(z - l.z) <= r && x >= l.x - L - r && x <= l.x + r : Math.abs(x - l.x) <= r && z >= l.z - r && z <= l.z + L + r));
+  };
   /** the ballast under a point (its block as drawn) */
   const ballastHit = (x: number, z: number) =>
     (d.ballast ?? []).find((b) => {
@@ -275,6 +314,9 @@ export function DesignCanvas({
     } else if (tool.kind === 'ballast') {
       const b = ballastAt(d, x, z);
       if (b) setSelected([dz.addBallast(b)]);
+    } else if (tool.kind === 'load') {
+      const l = loadAt(d, x, z, loadReach);
+      if (l) setSelected([dz.addLoad({ ...l, F: LOAD_F, case: 'Q' })]);
     } else if (tool.kind === 'anchor') {
       if (!anchorStart) {
         const q = tubePoint(d, x, z);
@@ -293,7 +335,7 @@ export function DesignCanvas({
         const tx = s.x + (dir * 28) / v.s;
         return z >= a.z - reachA && z <= a.z + reachA && x >= Math.min(s.x, tx) - reachA / 2 && x <= Math.max(s.x, tx) + reachA / 2 && Math.abs(x - s.x) > 4 / v.s;
       });
-      const id = an?.id ?? ballastHit(x, z)?.id ?? hit(d, x, z, Math.max(0.12, 8 / v.s))?.id;
+      const id = an?.id ?? loadHit(x, z)?.id ?? ballastHit(x, z)?.id ?? hit(d, x, z, Math.max(0.12, 8 / v.s))?.id;
       if (!id) setSelected([]);
       else if (add) setSelected(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
       else setSelected([id]);
@@ -325,6 +367,7 @@ export function DesignCanvas({
   };
   const ballastLabel = (b: DesignBallast) =>
     b.kg !== undefined ? `G = ${fmt.num(b.kg, 0)} kg` : gmin === undefined ? 'G min = ?' : gmin === null ? `G min > ${fmt.num(51200, 0)} kg` : `G min = ${fmt.num(gmin, 0)} kg`;
+  const loadLabel = (l: Pick<DesignLoad, 'F' | 'case'>) => `${l.case} = ${fmt.q(Math.abs(l.F), 'force', 1)}`;
   const ballastMark = (b: DesignBallast, z0: number, label: string, on = false, ghost = false) => {
     const x0 = X(b.x - b.w / 2);
     const y0 = Y(z0 + BALLAST_H);
@@ -386,6 +429,7 @@ export function DesignCanvas({
             // anchors with their point inside
             ...d.anchors.filter((a) => inside(stds.find((q) => q.part.id === a.part)?.x ?? NaN, a.z)).map((a) => a.id),
             ...(d.ballast ?? []).filter((b) => inside(b.x, ballastBase(d, b))).map((b) => b.id),
+            ...(d.loads ?? []).filter((l) => inside(l.x, l.z)).map((l) => l.id),
           ];
           setSelected(e.ctrlKey || e.shiftKey || e.metaKey ? [...new Set([...selected, ...ids])] : ids);
           setBand(null);
@@ -465,7 +509,7 @@ export function DesignCanvas({
           );
         })}
         {/* rosettes */}
-        {ros.map((r, k) => (
+        {[...ros, ...connectors(d).flatMap((c) => [{ x: c.x, z: c.z }, { x: c.x, z: c.z + FLEX_H }])].map((r, k) => (
           <circle key={`r${k}`} cx={X(r.x)} cy={Y(r.z)} r={Math.max(2.5, Math.min(0.045 * v.s, 6))} fill="#fff" stroke="#334155" strokeWidth={1.2} />
         ))}
         {/* utilisation */}
@@ -562,6 +606,11 @@ export function DesignCanvas({
         {/* ballast on its ledger or bracket: its weight, or G min (to be calculated / found) */}
         {(d.ballast ?? []).map((b) => ballastMark(b, ballastBase(d, b), ballastLabel(b), selected.includes(b.id) || selected.includes(b.part)))}
         {ballastGhost && ballastMark({ ...ballastGhost, id: '' }, ballastBase(d, { ...ballastGhost, id: '' }), 'G', false, true)}
+        {/* point loads set by hand: an arrow onto their point, their force */}
+        {(d.loads ?? []).map((l) => (
+          <LoadMark key={l.id} id={l.id} x={X(l.x)} y={Y(l.z)} dir={l.dir ?? 'z'} up={l.F < 0} on={selected.includes(l.id) || selected.includes(l.part)} label={loadLabel(l)} />
+        ))}
+        {loadGhost && <LoadMark id="" x={X(loadGhost.x)} y={Y(loadGhost.z)} dir="z" ghost label={loadLabel({ F: LOAD_F, case: 'Q' })} />}
         {/* anchors: from the standard towards the building, in their direction */}
         {d.anchors.map((a) => {
           const s = stds.find((q) => q.part.id === a.part);
@@ -614,6 +663,8 @@ export function DesignCanvas({
                 : 'designer.hint.tube1'
               : tool.kind === 'ballast'
                 ? 'designer.hint.ballast'
+                : tool.kind === 'load'
+                ? 'designer.hint.load'
                 : tool.kind === 'anchor'
                 ? anchorStart
                   ? 'designer.hint.anchor2'

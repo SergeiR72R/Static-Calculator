@@ -406,3 +406,35 @@ test('designer: ballast on the bottom ledger — G min found by the analysis, th
   await page.getByTestId('designer-remove').click();
   await expect(page.getByTestId('designer-ballast-B1')).toHaveCount(0);
 });
+
+test('designer: a point load on a ledger — placed with its tool, changed in the properties, calculated, removed', async ({ page }) => {
+  const design = {"name":"","parts":[{"id":"D1","article":"100411","x":0,"z":0,"ext":0.2},{"id":"D2","article":"100014","x":0,"z":0.2},{"id":"D3","article":"100009","x":0,"z":0.44},{"id":"D4","article":"100009","x":0,"z":2.44},{"id":"D5","article":"100411","x":1.5,"z":0,"ext":0.2},{"id":"D6","article":"100014","x":1.5,"z":0.2},{"id":"D7","article":"100009","x":1.5,"z":0.44},{"id":"D8","article":"100009","x":1.5,"z":2.44},{"id":"D9","article":"114641","x":0,"z":0.32},{"id":"D10","article":"114641","x":0,"z":2.32,"deck":{"width":2.5,"work":true,"cls":3}},{"id":"D11","article":"114641","x":0,"z":4.32,"deck":{"width":2.5,"work":true,"cls":3}},{"id":"D12","article":"400057","x":0,"z":0.32,"dir":1}],"anchors":[],"settings":{"loadClass":3,"g":300,"field":2.5,"outdoor":false,"qMax":1000}};
+  await page.addInitScript((d) => localStorage.setItem('balken.designer', d), JSON.stringify(design));
+  await page.goto('/');
+  await page.getByTestId('mode-designer').click();
+  // the ULS Flex parts are in the catalogue
+  await page.getByTestId('designer-kind-girder').click();
+  await expect(page.getByTestId('designer-cat-124805')).toBeVisible();
+  await page.getByTestId('designer-kind-connector').click();
+  await expect(page.getByTestId('designer-cat-124806')).toBeVisible();
+  await page.getByTestId('designer-canvas').scrollIntoViewIfNeeded();
+  // the tool: 1 kN variable downwards on the ledger under the pointer
+  await page.getByTestId('designer-tool-load').click();
+  const l = await bbox(page, 'D10');
+  await at(page, l.x + l.width / 2, l.y + l.height / 2);
+  await expect(page.getByTestId('designer-load-P1')).toBeVisible();
+  await expect(page.getByTestId('designer-load-label-P1')).toHaveText(/^Q = 1,0/);
+  await expect(page.getByTestId('designer-props')).toContainText('D10');
+  await expect(page.getByTestId('designer-load-pos-P1')).toHaveValue('0,75');
+  // changed in the properties: 5 kN permanent
+  await page.getByTestId('designer-load-F-P1').fill('5');
+  await page.getByTestId('designer-load-F-P1').press('Enter');
+  await page.getByTestId('designer-load-case-P1').selectOption('G');
+  await expect(page.getByTestId('designer-load-label-P1')).toHaveText(/^G = 5,0/);
+  // calculated with it
+  await page.getByTestId('designer-run').click();
+  await expect(page.getByTestId('scaffold-verdict')).toHaveAttribute('data-stale', '0', { timeout: 90_000 });
+  // removed
+  await page.getByTestId('designer-remove').click();
+  await expect(page.getByTestId('designer-load-P1')).toHaveCount(0);
+});

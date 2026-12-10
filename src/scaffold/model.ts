@@ -14,7 +14,7 @@
 import type { FrameModel3, Member3, MemberEnd, Section3, V3 } from '../core/frame3d';
 import { latticeEquivalent } from '../sections/lattice';
 import { findPeriProduct, periSI } from '../sections/peri';
-import { deckedLedger, type ScaffoldStructure, type WorldPart } from './structure';
+import { connectorPositions, deckedLedger, type ScaffoldStructure, type WorldPart } from './structure';
 import type { PartKind } from './catalog';
 import { partKg } from './weights';
 import { CALIB, deckLoadClass, E_STEEL, G_STEEL, JACK, LEDGERS, TUBES, UBK_HEAD, VARIANT_TUBE, connCz, couplerSlipK, jointK, connKx, connKy, connKz, ubhData, ubkData, ublData, ubsData, type DiagonalData, type LedgerHead, type Variant } from './upflex';
@@ -43,6 +43,10 @@ export interface ModelMember {
   tube?: keyof typeof TUBES;
   /** the member starts at a standard joint */
   joint?: boolean;
+  /** that joint is bolted: it carries tension in any case (ModelOptions.bolted) */
+  bolted?: boolean;
+  /** bottom chord or web member of the end panel of a lattice girder (part of the girder) */
+  panel?: boolean;
   head?: LedgerHead;
   ledger?: keyof typeof LEDGERS;
   /** standard: position of the tube check in the span (from the start), besides the ends without ledgers */
@@ -291,11 +295,15 @@ interface Attach {
   k?: number[];
   /** a standard under a beam that carries it (rigidly, with a beam adapter UVA): a support of the beam */
   bears?: boolean;
+  /** a standard holding a ULS Flex girder from below (it stands on something): a support of the girder */
+  girderSupport?: boolean;
 }
 
 interface Carrier {
   w: WorldPart | null;
   part: string;
+  /** a ULS Flex girder: its points (supports, loads) are reported (BeamPoint) */
+  flexPoints?: boolean;
   kind: MKind;
   a: V3;
   b: V3;
@@ -348,6 +356,12 @@ export interface ModelOptions {
    * and a ledger): their bottom is free, no support is assumed under them
    */
   hanging?: string[];
+  /**
+   * standards whose joint at their bottom is bolted to the part under it (the post of a ULS Flex
+   * connector with a standard hanging under it): it carries tension also where the joints of the
+   * standards are taken without tension
+   */
+  bolted?: string[];
   /**
    * suspended scaffolds: no support is assumed under standards (on the ground, on the structure, on a
    * beam of the structure); the scaffold is held only by the supports and fixings set by hand
@@ -619,6 +633,7 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
   const flexRosettes: { p: V3; car: Carrier; part: string; t: number }[] = [];
   const connectorPosts: { i: number; j: number; part: string }[] = [];
   const girderCar = new Map<string, Carrier>();
+  const hangingIds = new Set(opts.hanging ?? []);
   for (const g of st.girders) {
     const eq = latticeEquivalent(g.product);
     const E = g.product.startsWith('ULA') ? 70e9 : E_STEEL;
@@ -658,6 +673,7 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
       w: null,
       part: g.parts[0],
       kind: 'girder',
+      ...(g.product === 'ULSFLEX' ? { flexPoints: true } : {}),
       a,
       b,
       sec: { EA: E * eq.A, EIy: E * eq.I, EIz: (E * eq.I) / 30, GJ: (E * eq.I) / 100 },
@@ -671,7 +687,11 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
       if (k < 0) continue;
       const zr = rosetteNear(k, g.zTop - 0.03, 0.12) ?? Math.min(g.zTop, cols[k].z1);
       const n = colNode(k, zr, 0.006);
-      const at: Attach = { node: n, offset: [p[0] - cols[k].x, p[1] - cols[k].y, g.zTop - zr], t: s / g.L, k: HINGE };
+      // a support of the girder: its ends, and a standard going on below it that stands on something
+      // (else what stands on the girder there or hangs under it: a load)
+      const end0 = s < 1e-6 || s > g.L - 1e-6;
+      const below = cols[k].z0 < g.zBottom - 0.2 && !hangingIds.has(cols[k].parts[0].w.part.id);
+      const at: Attach = { node: n, offset: [p[0] - cols[k].x, p[1] - cols[k].y, g.zTop - zr], t: s / g.L, k: HINGE, ...(end0 || below ? { girderSupport: true } : {}) };
       // the end of a lattice girder hangs on the standard with both chords (end element 0.5 m):
       // bottom chord, post and diagonal of the end panel as truss members, so that the couple of the
       // chord forces holds the girder (and ties the standards it connects)
@@ -698,6 +718,9 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
     }
     carriers.push(car);
     girderCar.set(g.key, car);
+    // ULS Flex: a node at every connector (the elements end there: loads along an element)
+    if (g.product === 'ULSFLEX')
+      for (const s of connectorPositions(g.flex ?? [])) if (s > 1e-6 && s < g.L - 1e-6) interAt(car, [g.origin[0] + g.u[0] * s, g.origin[1] + g.u[1] * s, g.zTop], s / g.L);
     if (g.product === 'ULSFLEX')
       for (const id of g.parts) {
         const w = byId.get(id);
@@ -1050,10 +1073,27 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
   /** point loads on parts that may be tubes: placed once the tubes are built */
   const pendingTube: { li: number; id: string; at: number }[] = [];
   const user: UserLoadApplied[] = userLoads.map((l) => ({ load: l.id, case: l.case, ...(l.when && l.when !== 'all' ? { when: l.when } : {}), ...(l.dir === 'x' || l.dir === 'y' ? { dir: l.dir, ...(l.vec ? { vec: l.vec } : {}) } : {}), nodal: [], members: [] }));
+  /** a part of a lattice girder: the carrier of the girder (it carries all its parts) */
+  const girderOfPart = (id: string) => {
+    const g = st.girders.find((q) => q.parts.includes(id));
+    return g ? girderCar.get(g.key) : undefined;
+  };
   userLoads.forEach((l, li) => {
     if (l.kind !== 'point') return;
     for (const id of l.parts) {
       const at = Math.min(Math.max(l.at, 0), 1);
+      const gcar = girderOfPart(id);
+      const gw = gcar && byId.get(id);
+      const gl = gw && longestLine(gw);
+      if (gcar && gl) {
+        // at its point along the part (an element of the girder), on the axis of the girder
+        const [A, B] = orderedAxis(gl[0], gl[1]);
+        const P: V3 = [A[0] + at * (B[0] - A[0]), A[1] + at * (B[1] - A[1]), A[2] + at * (B[2] - A[2])];
+        const t = Math.min(Math.max(project(gcar, P).t, 0), 1);
+        const Q: V3 = [gcar.a[0] + t * (gcar.b[0] - gcar.a[0]), gcar.a[1] + t * (gcar.b[1] - gcar.a[1]), gcar.a[2] + t * (gcar.b[2] - gcar.a[2])];
+        user[li].nodal.push({ node: interAt(gcar, Q, t), F: l.value });
+        continue;
+      }
       const car = carriers.find((c) => c.part === id);
       if (car) {
         const [A, B] = orderedAxis(car.a, car.b);
@@ -1306,7 +1346,11 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
     }
     carrierIndex.set(c, carrierOut.length);
     const points: BeamPoint[] | undefined =
-      c.kind === 'beam' ? pts.map((q) => ({ node: q.node, t: Math.min(Math.max(q.t, 0), 1), support: q.k === HINGE || !!q.bears || assumedSupports.some((a) => a.node === q.node) || fixings.some((f) => f.node === q.node && f.sups.some((u) => u.dir === 'z')) })) : undefined;
+      c.kind === 'beam'
+        ? pts.map((q) => ({ node: q.node, t: Math.min(Math.max(q.t, 0), 1), support: q.k === HINGE || !!q.bears || assumedSupports.some((a) => a.node === q.node) || fixings.some((f) => f.node === q.node && f.sups.some((u) => u.dir === 'z')) }))
+        : c.flexPoints
+          ? chain.map((q) => ({ node: q.node, t: Math.min(Math.max(q.t, 0), 1), support: !!q.girderSupport || hang.some((h) => h.rep === q && h.p.girderSupport) || fixings.some((f) => f.node === q.node && f.sups.some((u) => u.dir === 'z')) }))
+          : undefined;
     carrierOut.push({ part: c.part, kind: c.kind, members, length: members.reduce((s, m) => s + memberLength(fm[m]), 0), points });
   }
 
@@ -1332,7 +1376,7 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
   for (const gp of girderPanels)
     for (const x of gp.m) {
       fm.push({ i: x.i, j: x.j, sec: x.sec, ...(x.truss ? { truss: true } : {}) });
-      mm.push({ kind: 'girder', part: gp.part, g: 0 });
+      mm.push({ kind: 'girder', part: gp.part, g: 0, panel: true });
     }
 
   // ---- diagonals
@@ -1605,6 +1649,7 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
 
 
   // ---- standards (after all nodes on them exist)
+  const bolted = new Set(opts.bolted ?? []);
   cols.forEach((c, ci) => {
     // the pin under the standard: the base plate of its spindle, else its own bottom
     const foot = feet.find((f) => f.col === ci);
@@ -1628,7 +1673,7 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
       const base = i === 0 && !c.onCarrier && (foot || bases.some((b) => b.column === ci));
       const L = c.zs[i + 1] - c.zs[i];
       const tubeAt = base ? Math.min(Math.max(TUBE_ABOVE_PIN - (c.zs[0] - zPin), 0), L) : undefined;
-      mm.push({ kind: 'standard', part: p.w.part.id, tube: t, joint, g: (partKg(p.w.part) ?? TUBES[t].g * nominal) / nominal, ...(tubeAt !== undefined ? { tubeAt } : {}) });
+      mm.push({ kind: 'standard', part: p.w.part.id, tube: t, joint, ...(joint && bolted.has(p.w.part.id) ? { bolted: true } : {}), g: (partKg(p.w.part) ?? TUBES[t].g * nominal) / nominal, ...(tubeAt !== undefined ? { tubeAt } : {}) });
     }
   });
   // spindles: clamped in the standard, hinged on the base plate / platform
@@ -1864,10 +1909,25 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
   // ---- line loads of the user on the members of the parts (not on truss members)
   userLoads.forEach((l, li) => {
     if (l.kind !== 'line') return;
-    const ids = new Set(l.parts);
-    const found = new Set<string>();
+    // parts of a lattice girder: on the members of the girder along the part
+    const along = new Map<number, string>();
+    for (const id of l.parts) {
+      const gcar = girderOfPart(id);
+      const gw = gcar && byId.get(id);
+      const gl = gw && longestLine(gw);
+      const ci = gcar ? carrierIndex.get(gcar) : undefined;
+      if (!gcar || !gl || ci === undefined) continue;
+      const [t0, t1] = [project(gcar, gl[0]).t, project(gcar, gl[1]).t].sort((a, b) => a - b);
+      const L = len3(gcar.a, gcar.b) || 1;
+      for (const k of carrierOut[ci].members) {
+        const tm = (project(gcar, nodes[fm[k].i]).t + project(gcar, nodes[fm[k].j]).t) / 2;
+        if (tm > t0 - 0.01 / L && tm < t1 + 0.01 / L) along.set(k, id);
+      }
+    }
+    const ids = new Set(l.parts.filter((id) => !girderOfPart(id)));
+    const found = new Set<string>(l.parts.filter((id) => girderOfPart(id) && [...along.values()].includes(id)));
     fm.forEach((m, k) => {
-      if (!ids.has(mm[k].part) || m.truss || mm[k].link || mm[k].floating) return;
+      if ((!ids.has(mm[k].part) && !along.has(k)) || m.truss || mm[k].link || mm[k].floating) return;
       user[li].members.push({ m: k, q: l.value });
       // the load along the part from axis to axis: its rigid ends (heads at the standards) carry
       // theirs to the node

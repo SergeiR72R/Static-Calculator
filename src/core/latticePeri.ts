@@ -208,13 +208,15 @@ export function flexTableCheck(
   const FRd = (i: number) => (config.F[letter(i)] ?? 0) * 1.5 * kN;
   let best: FlexTableCheck | null = null;
   for (const c of combos) {
-    let qEd = 0;
     const loads: FlexTableLoad[] = [];
+    // uniform loads: the largest sum of those acting at one place (loads on parts of the span side by
+    // side are not added up)
+    const dist: { x1: number; x2: number; q: number }[] = [];
     for (const l of model.loads) {
       const f = c.factors[l.caseId] ?? 0;
       if (!f) continue;
       if (l.kind === 'dist') {
-        if (l.dir === 'z') qEd += f * Math.max(l.q1, l.q2, 0);
+        if (l.dir === 'z') dist.push({ x1: Math.min(l.x1, l.x2), x2: Math.max(l.x1, l.x2), q: f * Math.max(l.q1, l.q2, 0) });
       } else if (l.kind === 'point') {
         const P = f * l.P * Math.sin((l.angle * Math.PI) / 180);
         if (P <= 0) continue;
@@ -229,6 +231,12 @@ export function flexTableCheck(
           loads.push({ x: l.x, pos: a === b ? letter(a) : `${letter(a)}–${letter(b)}`, F: P, FRd: Math.min(FRd(a), FRd(b)) });
         }
       }
+    }
+    const xs = [...new Set(dist.flatMap((l) => [l.x1, l.x2]))].sort((p, q) => p - q);
+    let qEd = 0;
+    for (let i = 0; i + 1 < xs.length; i++) {
+      const xm = (xs[i] + xs[i + 1]) / 2;
+      qEd = Math.max(qEd, dist.reduce((sum, l) => sum + (xm > l.x1 && xm < l.x2 ? l.q : 0), 0));
     }
     const qRd = config.q * 1.5 * kN;
     const eta = qEd / qRd + loads.reduce((s, l) => s + (l.FRd > 0 ? l.F / l.FRd : Infinity), 0);

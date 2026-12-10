@@ -6,7 +6,7 @@
 import type { PartGeom, ScaffoldDoc, ScaffoldPart, V3 } from '../scaffold/pericad';
 import type { UserFixing, UserLoad } from '../scaffold/userLoads';
 import { LOAD_CLASSES } from '../scaffold/catalog';
-import { CATALOG, CLAMP_ARTICLE, CLAMP_CLEAR, COUPLER, HEAD, ON_SPIGOT, SPIGOT, UBL_DZ, UVB_H, byArticle, partGeom, tubeArticle, type CatalogPart } from './catalog';
+import { CATALOG, CLAMP_ARTICLE, CLAMP_CLEAR, COUPLER, FLEX_CONN, FLEX_H, HEAD, ON_SPIGOT, SPIGOT, UBL_DZ, UVB_H, byArticle, partGeom, tubeArticle, type CatalogPart } from './catalog';
 
 export interface Placed {
   id: string;
@@ -14,11 +14,14 @@ export interface Placed {
   /**
    * standard / base: axis and bottom; jack: axis and base plate; ledger: axis of the left standard and
    * the rosette; bracket: axis of its standard and the rosette; diagonal: axis and rosette of the lower
-   * end; tube: first end; spigot: point on the ledger (its rosette height)
+   * end; tube: first end; spigot: point on the ledger (its rosette height); ULS Flex element: its left
+   * system point (axis of the standard or connector) and the lower rosette; connector: axis and lower
+   * rosette
    */
   x: number;
   z: number;
-  /** bracket: towards +x (1) or −x (−1); diagonal: the upper end towards +x (1) or −x (−1) */
+  /** bracket: towards +x (1) or −x (−1); diagonal: the upper end towards +x (1) or −x (−1); ULS Flex
+   * end element: its head (into the standard) at the left (1) or right (−1) */
   dir?: 1 | -1;
   /**
    * diagonal: side of the rosettes it is wedged on (1: front, −1: back): two diagonals of a bay on both
@@ -30,9 +33,10 @@ export interface Placed {
   z2?: number;
   /** jack: base plate to the bottom of the standard on it, m */
   ext?: number;
-  /** clamp rosette set with a ledger (removed with the last part on it) */
+  /** clamp rosette set with a ledger, connector set with a ULS Flex element (removed with the last part
+   * on it) */
   auto?: boolean;
-  /** ledger / bracket: decks on it */
+  /** ledger / bracket / ULS Flex element: decks on it */
   deck?: {
     /** field width (length of the decks across the section), m */
     width: number;
@@ -87,6 +91,30 @@ export interface DesignBallast {
   kg?: number;
 }
 
+/**
+ * A point load set by hand on a part (a structure on top, a hoist, material set down …): a force at a
+ * point of a ledger, bracket, lattice girder, standard or tube, downwards or horizontal in the plane of
+ * the section, permanent (G) or variable (Q). It acts in every combination of the analysis with its
+ * partial factor (G 1.35 / 1.0, Q 1.5) as the loads of the decks.
+ */
+export interface DesignLoad {
+  id: string;
+  /** the part it acts on */
+  part: string;
+  /** point of the force on the part (side view), m */
+  x: number;
+  z: number;
+  /** force, N: downwards (negative: upwards); horizontal: its size, in each combination in the
+   * direction of the wind / notional load */
+  F: number;
+  case: 'G' | 'Q';
+  /** downwards (default) or horizontal along x */
+  dir?: 'z' | 'x';
+}
+
+/** force of a new point load, N */
+export const LOAD_F = 1000;
+
 /** length of a new ballast along its part, m */
 export const BALLAST_W = 0.8;
 /** gravity, m/s² (weight of a ballast in kg as a force) */
@@ -124,6 +152,8 @@ export interface Design {
   anchors: DesignAnchor[];
   /** ballast on ledgers and brackets (older sections: none) */
   ballast?: DesignBallast[];
+  /** point loads set by hand (older sections: none) */
+  loads?: DesignLoad[];
   settings: DesignSettings;
 }
 
@@ -139,7 +169,7 @@ export const withSides = (d: Design, sides: 1 | 2): Design => ({
   parts: d.parts.map((p) => (p.deck ? { ...p, deck: { ...p.deck, sides } } : p)),
 });
 
-export const emptyDesign = (): Design => ({ name: '', parts: [], anchors: [], ballast: [], settings: { ...DEFAULT_SETTINGS } });
+export const emptyDesign = (): Design => ({ name: '', parts: [], anchors: [], ballast: [], loads: [], settings: { ...DEFAULT_SETTINGS } });
 
 const EPS = 0.006;
 const near = (a: number, b: number, t = EPS) => Math.abs(a - b) <= t;
@@ -184,7 +214,11 @@ export function orphanClamps(d: Design): string[] {
       const [x0, z0, x1, z1] = ends(p);
       return (near(x0, x) && near(z0, z)) || (k !== 'bracket' && near(x1, x) && near(z1, z));
     });
-  return d.parts.filter((p) => p.auto && cat(p)?.kind === 'clamp' && !used(p.x, p.z)).map((p) => p.id);
+  // a connector set with a ULS Flex element: while an element ends there
+  const flexEnd = (x: number, z: number) => d.parts.some((p) => cat(p)?.kind === 'girder' && near(p.z, z) && (near(p.x, x) || near(p.x + cat(p).L, x)));
+  return d.parts
+    .filter((p) => p.auto && ((cat(p)?.kind === 'clamp' && !used(p.x, p.z)) || (cat(p)?.kind === 'connector' && !flexEnd(p.x, p.z))))
+    .map((p) => p.id);
 }
 
 /** all rosettes of the section: (x, z) and their standard */
@@ -202,6 +236,7 @@ export function seats(d: Design): { x: number; z: number; by: string }[] {
     else if (c.kind === 'jack') out.push({ x: p.x, z: r3(p.z + (p.ext ?? 0.2)), by: p.id });
     else if (c.kind === 'bracket' && c.bracketSpigot) out.push({ x: r3(p.x + (p.dir ?? 1) * c.L), z: r3(p.z + ON_SPIGOT), by: p.id });
     else if (c.kind === 'spigot') out.push({ x: p.x, z: r3(p.z + ON_SPIGOT), by: p.id });
+    else if (c.kind === 'connector') out.push({ x: p.x, z: r3(p.z + FLEX_CONN.seat), by: p.id });
   }
   return out;
 }
@@ -233,7 +268,50 @@ export function ends(p: Placed): [number, number, number, number] {
       return [p.x, p.z, p.x, p.z + ON_SPIGOT];
     case 'clamp':
       return [p.x - 0.09, p.z, p.x + 0.09, p.z];
+    case 'girder':
+      // the upper rosettes: the decks lie on the top chord
+      return [p.x, p.z + FLEX_H, p.x + c.L, p.z + FLEX_H];
+    case 'connector':
+      return [p.x, p.z + FLEX_CONN.bottom, p.x, p.z + FLEX_CONN.top];
   }
+}
+
+/** article of the ULS Flex connector */
+export const FLEX_CONN_ARTICLE = '124806';
+
+/** ULS Flex connectors: axis, lower rosette, its two rosettes, bottom and top of the tube */
+export function connectors(d: Design): { part: Placed; x: number; z: number; bottom: number; top: number }[] {
+  return d.parts.filter((p) => cat(p)?.kind === 'connector').map((p) => ({ part: p, x: p.x, z: p.z, bottom: r3(p.z + FLEX_CONN.bottom), top: r3(p.z + FLEX_CONN.top) }));
+}
+
+/**
+ * Points a ULS Flex element can be wedged into: two rosettes 0.5 m apart on one axis (lower one at z), of
+ * standards (also two stacked ones) or of a connector
+ */
+export function flexPairs(d: Design): { x: number; z: number; std: boolean }[] {
+  const ros = rosettes(d);
+  const out: { x: number; z: number; std: boolean }[] = [];
+  for (const r of ros) if (ros.some((q) => near(q.x, r.x) && near(q.z, r.z + FLEX_H))) out.push({ x: r.x, z: r.z, std: true });
+  for (const c of connectors(d)) if (!out.some((q) => near(q.x, c.x) && near(q.z, c.z))) out.push({ x: c.x, z: c.z, std: false });
+  return out;
+}
+
+/** the ULS Flex elements in a line: girders (elements at one height joined end to end), left to right */
+export function flexGirders(d: Design): Placed[][] {
+  const els = d.parts.filter((p) => cat(p)?.kind === 'girder').sort((a, b) => a.x - b.x);
+  const out: Placed[][] = [];
+  for (const p of els) {
+    const g = out.find((q) => near(q[0].z, p.z) && q.some((e) => near(e.x + cat(e).L, p.x) || near(p.x + cat(p).L, e.x)));
+    if (g) g.push(p);
+    else out.push([p]);
+  }
+  return out;
+}
+
+/** standards hanging under a ULS Flex connector (their top at its bottom, bolted to it) */
+export function underConnectors(d: Design): StandardInfo[] {
+  const cs = connectors(d);
+  return standards(d).filter((s) => cat(s.part).kind === 'standard' && cs.some((c) => near(c.x, s.x, 0.02) && near(c.bottom, s.z1, 0.02)));
 }
 
 // ---------------------------------------------------------------- snapping
@@ -360,6 +438,13 @@ export function snap(d: Design, c: CatalogPart, px: number, pz: number, reach = 
         if (occupied(s.x, s.z)) continue;
         cands.push({ part: { article: c.article, x: s.x, z: s.z }, d: Math.hypot(px - s.x, pz - (s.z + c.L / 2)) * 0.6, ok: true });
       }
+      // hanging under a ULS Flex connector (bolted to it)
+      if (c.kind === 'standard')
+        for (const k of connectors(d)) {
+          if (standards(d).some((s) => near(s.x, k.x, 0.02) && near(s.z1, k.bottom, 0.02))) continue;
+          const z = r3(k.bottom - c.L);
+          cands.push({ part: { article: c.article, x: k.x, z }, d: Math.hypot(px - k.x, pz - (z + c.L / 2)) * 0.6, ok: true });
+        }
       // free: on the rosette grid of the others, 0.25 m steps from them (lengths of the ledgers)
       const x = gridX(d, px);
       const z = gridZ(d, pz - c.L / 2, c.kind === 'base' ? (c.rosettes?.[c.rosettes.length - 1] ?? 0.12) : first, px, c.L);
@@ -452,6 +537,48 @@ export function snap(d: Design, c: CatalogPart, px: number, pz: number, reach = 
       }
       break;
     }
+    case 'girder': {
+      // from two rosettes 0.5 m apart (standard or connector) towards the pointer; at the other end the
+      // rosettes there, else a connector set with it. The end element has its head in a standard.
+      const pairs = flexPairs(d);
+      const els = d.parts.filter((p) => cat(p)?.kind === 'girder');
+      for (const a of pairs)
+        for (const dir of [1, -1] as const) {
+          const x0 = r3(dir > 0 ? a.x : a.x - c.L);
+          const x1 = r3(x0 + c.L);
+          const farX = dir > 0 ? x1 : x0;
+          if (els.some((p) => near(p.z, a.z) && Math.min(p.x + cat(p).L, x1) - Math.max(p.x, x0) > 0.05)) continue;
+          const far = pairs.find((q) => near(q.x, farX) && near(q.z, a.z));
+          // a standard at the other end without the two rosettes there: the element cannot go in
+          const blocked = !far && standards(d).some((s) => near(s.x, farX, 0.02) && s.z0 < a.z + FLEX_H + 0.1 && s.z1 > a.z - 0.1);
+          const extra: Omit<Placed, 'id'>[] = far || blocked ? [] : [{ article: FLEX_CONN_ARTICLE, x: farX, z: a.z, auto: true }];
+          let why: string | undefined = blocked ? 'flexRosettes' : undefined;
+          let pdir: 1 | -1 | undefined;
+          if (c.flex === 'end') {
+            // the head into the standard: at the start or at the other end
+            const headLeft = (dir > 0 && a.std) || (dir < 0 && !!far?.std);
+            const headRight = (dir < 0 && a.std) || (dir > 0 && !!far?.std);
+            if (!headLeft && !headRight) why ??= 'flexEnd';
+            pdir = headLeft || !headRight ? 1 : -1;
+          }
+          const part: Omit<Placed, 'id'> = { article: c.article, x: x0, z: a.z, ...(pdir === -1 ? { dir: pdir } : {}), deck: newDeck(d) };
+          const dd = Math.hypot(px - (x0 + x1) / 2, pz - (a.z + FLEX_H / 2)) * 0.8;
+          cands.push({ part, d: dd, ok: !why, ...(why ? { why } : {}), ...(extra.length ? { extra } : {}) });
+        }
+      break;
+    }
+    case 'connector': {
+      // at an end of a ULS Flex element without rosettes there
+      const pairs = flexPairs(d);
+      for (const p of d.parts) {
+        if (cat(p)?.kind !== 'girder') continue;
+        for (const x of [p.x, r3(p.x + cat(p).L)]) {
+          if (pairs.some((q) => near(q.x, x) && near(q.z, p.z))) continue;
+          cands.push({ part: { article: c.article, x, z: p.z }, d: Math.hypot(px - x, pz - (p.z + FLEX_H / 2)), ok: true });
+        }
+      }
+      break;
+    }
     case 'tube':
       // tubes are drawn by two points (tubePoint)
       break;
@@ -475,7 +602,9 @@ export function tubePoint(d: Design, px: number, pz: number): { x: number; z: nu
 export function hit(d: Design, px: number, pz: number, reach = 0.15): Placed | null {
   let best: { p: Placed; d: number } | null = null;
   for (const p of d.parts) {
-    const dd = segDist(px, pz, ends(p));
+    let dd = segDist(px, pz, ends(p));
+    // a ULS Flex element anywhere between its chords
+    if (cat(p)?.kind === 'girder' && px > p.x && px < p.x + cat(p).L && pz > p.z && pz < p.z + FLEX_H + 0.05) dd = Math.min(dd, 0.6 * reach);
     if (dd <= reach && (!best || dd < best.d)) best = { p, d: dd };
   }
   return best?.p ?? null;
@@ -505,8 +634,11 @@ export function holders(d: Design, s: StandardInfo): string[] {
  */
 export function hangingStandards(d: Design): string[] {
   const st = seats(d);
+  const free = (s: StandardInfo) => s.z0 > 0.001 && !st.some((q) => near(q.x, s.x, 0.02) && near(q.z, s.z0, 0.02));
+  // and standards hanging under a ULS Flex connector
+  const under = new Set(underConnectors(d).map((s) => s.part.id));
   return standards(d)
-    .filter((s) => s.z0 > 0.001 && !st.some((q) => near(q.x, s.x, 0.02) && near(q.z, s.z0, 0.02)) && holders(d, s).length >= 2)
+    .filter((s) => free(s) && (holders(d, s).length >= 2 || under.has(s.part.id)))
     .map((s) => s.part.id);
 }
 
@@ -530,6 +662,9 @@ export function designIssues(d: Design): DesignIssue[] {
   if (!decks.length) out.push({ key: 'noDecks', parts: [], severity: 'warning' });
   else if (!decks.some((p) => p.deck!.work)) out.push({ key: 'noWork', parts: [], severity: 'warning' });
   if (!d.parts.some((p) => ['diagonal', 'ubl', 'tube'].includes(cat(p)?.kind)) && !d.anchors.length) out.push({ key: 'noBracing', parts: [], severity: 'warning' });
+  // ULS Flex: a girder is closed by an end element (ULS 50 Flex) in a standard at each end
+  const open = flexGirders(d).filter((g) => cat(g[0]).flex !== 'end' || cat(g[g.length - 1]).flex !== 'end' || g.length < 2);
+  if (open.length) out.push({ key: 'flexEnds', parts: open.flat().map((p) => p.id), severity: 'warning' });
   return out;
 }
 
@@ -577,7 +712,7 @@ export function horizontalLoads(d: Design): LevelLoads[] {
   const levels: Placed[][] = [];
   for (const p of d.parts) {
     if (deckSpan(p) <= 0) continue;
-    const l = levels.find((x) => Math.abs(x[0].z - p.z) < 0.3);
+    const l = levels.find((x) => Math.abs(ends(x[0])[1] - ends(p)[1]) < 0.3);
     if (l) l.push(p);
     else levels.push([p]);
   }
@@ -589,7 +724,7 @@ export function horizontalLoads(d: Design): LevelLoads[] {
     const notional = working.length ? Math.max(0.025 * Q, 300) : 0;
     const windWork = d.settings.outdoor ? WIND_CF * WORK_WIND * (working.length ? 0.4 : 0.2) * b : 0;
     return {
-      z: ps[0].z,
+      z: ends(ps[0])[1],
       on: ps.reduce((a, c) => (len(c) > len(a) ? c : a)),
       windWork,
       notional,
@@ -612,7 +747,7 @@ const ROT_NX = [-1, 0, 0, 0, -1, 0, 0, 0, 1];
 /** span of a ledger or bracket along x (smaller, larger), or null for other parts */
 function carrierSpan(p: Placed): [number, number] | null {
   const k = cat(p)?.kind;
-  if (k !== 'ledger' && k !== 'bracket') return null;
+  if (k !== 'ledger' && k !== 'bracket' && k !== 'girder') return null;
   const [x0, , x1] = ends(p);
   return [Math.min(x0, x1), Math.max(x0, x1)];
 }
@@ -626,7 +761,7 @@ export function ballastAt(d: Design, px: number, pz: number, w = BALLAST_W, abov
   for (const p of d.parts) {
     const span = carrierSpan(p);
     if (!span || px < span[0] - 0.02 || px > span[1] + 0.02) continue;
-    const dz = pz - p.z;
+    const dz = pz - ends(p)[1];
     if (dz < -reach || dz > above) continue;
     if (!best || Math.abs(dz) < Math.abs(best.dz)) best = { p, dz, span };
   }
@@ -648,7 +783,10 @@ export function fitBallastOn(d: Design, b: DesignBallast): DesignBallast {
 }
 
 /** height of the top of the part a ballast lies on (for the drawing) */
-export const ballastBase = (d: Design, b: DesignBallast) => (d.parts.find((p) => p.id === b.part)?.z ?? 0) + 0.09;
+export const ballastBase = (d: Design, b: DesignBallast) => {
+  const p = d.parts.find((q) => q.id === b.part);
+  return (p ? ends(p)[1] : 0) + 0.09;
+};
 
 /**
  * Loads of the ballast: its weight in two equal parts at its quarter points (as spread over its length),
@@ -706,15 +844,109 @@ export async function leastBallast(ok: (kg: number) => Promise<boolean>, step = 
   return hi;
 }
 
+// ---------------------------------------------------------------- point loads
+
+/** kinds of parts a point load can be set on */
+const LOAD_KINDS = ['ledger', 'bracket', 'girder', 'standard', 'base', 'tube'];
+
+/** axis of a part carrying a point load in a stable order (smaller x, then z first, as the analysis) */
+function loadAxis(p: Placed): [number, number, number, number] | null {
+  if (!LOAD_KINDS.includes(cat(p)?.kind)) return null;
+  const [x0, z0, x1, z1] = ends(p);
+  return x0 < x1 - 1e-6 || (Math.abs(x0 - x1) <= 1e-6 && z0 <= z1) ? [x0, z0, x1, z1] : [x1, z1, x0, z0];
+}
+
+/** the point of the axis at the distance a from its start (5 cm steps when snapped) */
+function onAxis([ax, az, bx, bz]: [number, number, number, number], a: number) {
+  const L = Math.hypot(bx - ax, bz - az) || 1;
+  const t = Math.min(Math.max(a / L, 0), 1);
+  return { x: r3(ax + t * (bx - ax)), z: r3(az + t * (bz - az)) };
+}
+
+/** distance of a point load from the start of its part (left end; lower end of a vertical part), m */
+export function loadPos(d: Design, l: Pick<DesignLoad, 'part' | 'x' | 'z'>): number {
+  const p = d.parts.find((q) => q.id === l.part);
+  const ax = p && loadAxis(p);
+  if (!ax) return 0;
+  const L = Math.hypot(ax[2] - ax[0], ax[3] - ax[1]) || 1;
+  return r3(Math.min(Math.max(((l.x - ax[0]) * (ax[2] - ax[0]) + (l.z - ax[1]) * (ax[3] - ax[1])) / L, 0), L));
+}
+
+/** length of the part of a point load (its axis), m */
+export function loadPartLength(d: Design, l: Pick<DesignLoad, 'part'>): number {
+  const p = d.parts.find((q) => q.id === l.part);
+  const ax = p && loadAxis(p);
+  return ax ? r3(Math.hypot(ax[2] - ax[0], ax[3] - ax[1])) : 0;
+}
+
+/** a point load moved to the distance a from the start of its part (kept on the part) */
+export function loadMoved(d: Design, l: DesignLoad, a: number): DesignLoad {
+  const p = d.parts.find((q) => q.id === l.part);
+  const ax = p && loadAxis(p);
+  return ax ? { ...l, ...onAxis(ax, a) } : l;
+}
+
+/**
+ * Place of a point load near the pointer: on the nearest ledger, bracket, girder, standard or tube
+ * within `reach`, at the point of its axis nearest to the pointer (in steps of 5 cm along it).
+ */
+export function loadAt(d: Design, px: number, pz: number, reach = 0.25): { part: string; x: number; z: number } | null {
+  let best: { p: Placed; ax: [number, number, number, number]; d: number } | null = null;
+  for (const p of d.parts) {
+    const ax = loadAxis(p);
+    if (!ax) continue;
+    const dd = segDist(px, pz, ax);
+    // a girder is drawn with its height: the pointer anywhere on it
+    const dg = cat(p).kind === 'girder' && pz <= ax[1] + 0.05 && pz >= ax[1] - FLEX_H - 0.05 && px >= Math.min(ax[0], ax[2]) && px <= Math.max(ax[0], ax[2]) ? 0.01 : dd;
+    if (dg <= reach && (!best || dg < best.d)) best = { p, ax, d: dg };
+  }
+  if (!best) return null;
+  const [ax, az, bx, bz] = best.ax;
+  const L = Math.hypot(bx - ax, bz - az) || 1;
+  const a = ((px - ax) * (bx - ax) + (pz - az) * (bz - az)) / L;
+  return { part: best.p.id, ...onAxis(best.ax, Math.round(a / 0.05) * 0.05) };
+}
+
+/** share of a standard's length (with its spigot) at the height z, as the analysis takes it (anchors, loads) */
+function standardAt(s: StandardInfo, z: number): number {
+  const len = s.z1 - s.z0 + (s.spigot && cat(s.part).kind === 'standard' ? SPIGOT : 0);
+  const base = cat(s.part).kind === 'base' ? UVB_H : len;
+  return Math.min(Math.max((z - s.z0) / base, 0), 1);
+}
+
+/** the point loads for the analysis: at their share of the part's length */
+export function pointLoads(d: Design): UserLoad[] {
+  const out: UserLoad[] = [];
+  const stds = new Map(standards(d).map((s) => [s.part.id, s]));
+  for (const l of d.loads ?? []) {
+    const p = d.parts.find((q) => q.id === l.part);
+    const ax = p && loadAxis(p);
+    if (!p || !ax || !l.F) continue;
+    const s = stds.get(p.id);
+    const L = Math.hypot(ax[2] - ax[0], ax[3] - ax[1]) || 1;
+    const at = s ? standardAt(s, l.z) : Math.min(Math.max(loadPos(d, l) / L, 0), 1);
+    out.push({ id: l.id, name: l.id, case: l.case, kind: 'point', value: l.F, at, parts: [l.part], ...(l.dir === 'x' ? { dir: 'x' as const } : {}) });
+  }
+  return out;
+}
+
 const mat = (R: number[], t: V3) => [R[0], R[1], R[2], t[0], R[3], R[4], R[5], t[1], R[6], R[7], R[8], t[2]];
 
 export interface DesignDoc {
   doc: ScaffoldDoc;
   loads: UserLoad[];
   fixings: UserFixing[];
-  /** standards hanging on their ledgers and diagonals (no support under them) */
+  /** standards hanging on their ledgers and diagonals (no support under them), the posts of the ULS
+   * Flex connectors */
   hanging: string[];
+  /** standards bolted at their bottom (posts of connectors with a standard hanging under them) */
+  bolted: string[];
 }
+
+/** ULS Flex: the joint of two elements at a standard, as a connector without weight for the analysis */
+const FLEX_AT_STANDARD = { article: 'ULSFLEX-STD', name: 'ULS Flex Knoten am Stiel', desc: 'ULS Flex Verbinder am Stiel' };
+/** the tube of a connector with standards on it or under it, as a standard (part of their column) */
+const FLEX_POST = { article: 'ULSFLEX-POST', name: 'Stiel im Verbinder', desc: 'Vertikalstiel im Verbinder' };
 
 /**
  * The section as a drawing of PERI CAD (parts with their system geometry) with the loads of its decks
@@ -763,6 +995,13 @@ export function designDoc(d: Design, kgMissing?: number): DesignDoc {
       case 'clamp':
         add(p.id, c, mat(ROT_X, [p.x, 0, p.z]));
         break;
+      case 'girder':
+        // the end element with its head at the right: mirrored
+        add(p.id, c, (p.dir ?? 1) > 0 ? mat(ROT_X, [p.x, 0, p.z]) : mat(ROT_NX, [p.x + c.L, 0, p.z]));
+        break;
+      case 'connector':
+        add(p.id, c, mat(ROT_X, [p.x, 0, p.z + FLEX_CONN.bottom]));
+        break;
       case 'tube': {
         const x2 = p.x2 ?? p.x;
         const z2 = p.z2 ?? p.z;
@@ -780,6 +1019,33 @@ export function designDoc(d: Design, kgMissing?: number): DesignDoc {
     }
   }
   geom[COUPLER.article] ??= { lines: [], rosettes: [] };
+  // ULS Flex: elements joined at a standard (no connector there) — the standard is the connector; the
+  // analysis takes the element lengths from the connectors: one without weight on its axis
+  const conns = connectors(d);
+  const connCat = byArticle.get(FLEX_CONN_ARTICLE)!;
+  const joints = new Map<string, { x: number; z: number }>();
+  const pairs = flexPairs(d);
+  for (const p of d.parts) {
+    const c = cat(p);
+    if (c?.kind !== 'girder') continue;
+    const xs = c.flex === 'end' ? [(p.dir ?? 1) > 0 ? p.x + c.L : p.x] : [p.x, p.x + c.L];
+    for (const x of xs) if (!conns.some((k) => near(k.x, x) && near(k.z, p.z)) && pairs.some((q) => q.std && near(q.x, x) && near(q.z, p.z))) joints.set(`${r3(x)}|${r3(p.z)}`, { x: r3(x), z: p.z });
+  }
+  [...joints.values()].forEach((j, k) => add(`ULS${k + 1}`, FLEX_AT_STANDARD, mat(ROT_X, [j.x, 0, j.z + FLEX_CONN.bottom]), partGeom(connCat)));
+  // a connector with standards on it or under it: they go on through its tube (a post in the column of
+  // the standards); one hanging under it is bolted to it
+  const stds = standards(d);
+  const bolted: string[] = [];
+  const posts: string[] = [];
+  for (const k of conns) {
+    const on = stds.some((s) => near(s.x, k.x, 0.02) && near(s.z0, k.part.z + FLEX_CONN.seat, 0.02));
+    const under = stds.some((s) => near(s.x, k.x, 0.02) && near(s.z1, k.bottom, 0.02));
+    if (!on && !under) continue;
+    const id = `${k.part.id}.post`;
+    add(id, FLEX_POST, mat(ROT_X, [k.x, 0, k.bottom]), { lines: [[[0, 0, 0], [0, 0, FLEX_CONN.seat - FLEX_CONN.bottom]]], rosettes: [] });
+    posts.push(id);
+    if (under) bolted.push(id);
+  }
   // decks: self weight on all, working load of their class where it works (line loads along the
   // ledger / bracket)
   const loads: UserLoad[] = [];
@@ -791,6 +1057,8 @@ export function designDoc(d: Design, kgMissing?: number): DesignDoc {
   }
   // ballast: its weight (or the one tried for G min)
   loads.push(...ballastLoads(d, kgMissing));
+  // point loads set by hand
+  loads.push(...pointLoads(d));
   // horizontal loads of each decked level, in the direction of each combination, along its longest
   // decked part
   for (const lv of horizontalLoads(d)) {
@@ -808,8 +1076,6 @@ export function designDoc(d: Design, kgMissing?: number): DesignDoc {
   for (const a of d.anchors) {
     const s = stdById.get(a.part);
     if (!s) continue;
-    const len = s.z1 - s.z0 + (s.spigot && cat(s.part).kind === 'standard' ? SPIGOT : 0);
-    const base = cat(s.part).kind === 'base' ? UVB_H : len;
     // horizontal or vertical: held in that axis (both ways); inclined: a tie in its direction
     const ang = anchorAngle(d, a);
     const axis = ang % 180 === 0 ? (['x'] as const) : ang % 180 === 90 ? (['z'] as const) : null;
@@ -818,13 +1084,13 @@ export function designDoc(d: Design, kgMissing?: number): DesignDoc {
       id: a.id,
       name: a.id,
       parts: [a.part],
-      at: Math.min(Math.max((a.z - s.z0) / base, 0), 1),
+      at: standardAt(s, a.z),
       dirs: axis ? [...axis] : [],
       ...(axis ? {} : { vec: [Math.cos(rad), 0, Math.sin(rad)] as [number, number, number] }),
       ...(a.limit ? { limit: a.limit } : {}),
     });
   }
-  return { doc: { fileName: d.name || 'design', parts, geom }, loads, fixings, hanging: hangingStandards(d) };
+  return { doc: { fileName: d.name || 'design', parts, geom }, loads, fixings, hanging: [...hangingStandards(d), ...posts], bolted };
 }
 
 /** the lines of the parts in the side view (x, z), from the same geometry as the drawing for the analysis */

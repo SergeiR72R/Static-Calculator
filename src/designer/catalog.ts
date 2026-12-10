@@ -7,10 +7,11 @@
  */
 import type { PartGeom, V3 } from '../scaffold/pericad';
 import { findPart } from '../scaffold/weights';
+import { FLEX_WEB } from '../sections/lattice';
 
-export type DesignKind = 'jack' | 'base' | 'standard' | 'ledger' | 'clamp' | 'bracket' | 'diagonal' | 'ubl' | 'tube' | 'spigot';
+export type DesignKind = 'jack' | 'base' | 'standard' | 'ledger' | 'clamp' | 'bracket' | 'diagonal' | 'ubl' | 'tube' | 'spigot' | 'girder' | 'connector';
 
-export const DESIGN_KINDS: DesignKind[] = ['standard', 'base', 'jack', 'ledger', 'clamp', 'bracket', 'diagonal', 'ubl', 'tube', 'spigot'];
+export const DESIGN_KINDS: DesignKind[] = ['standard', 'base', 'jack', 'ledger', 'clamp', 'bracket', 'diagonal', 'ubl', 'girder', 'connector', 'tube', 'spigot'];
 
 export interface CatalogPart {
   /** article number of PERI */
@@ -38,6 +39,8 @@ export interface CatalogPart {
   family: string;
   /** base standards: top of the system line (the sleeve above the system length) */
   lineTop?: number;
+  /** lattice girder ULS Flex: end element (into a standard) or intermediate element (between connectors) */
+  flex?: 'end' | 'element';
 }
 
 /** first rosette above the bottom of a vertical standard; rosettes every 0.5 m */
@@ -59,6 +62,17 @@ export const CLAMP_ARTICLE = '116306';
 export const CLAMP_CLEAR = 0.1;
 /** a standard on a spigot (bracket, ledger spigot): its bottom above the rosette / the ledger */
 export const ON_SPIGOT = 0.12;
+/** ULS Flex: system height (the two rosettes of a connection), the chords above the rosettes (as the
+ * PERI CAD blocks: top chord 0.53, bottom chord 0.03 above the lower rosette), the end element */
+export const FLEX_H = 0.5;
+export const FLEX_CHORD = 0.03;
+export const FLEX_END = 0.5;
+/**
+ * ULS Flex connector, relative to its lower rosette: bottom and top of its tube (PERI CAD block 0.71 m
+ * from 0.13 m below the lower rosette); a standard on it stands at `seat` (its rosettes on the 0.5 m
+ * grid of the girder, as on a standard 0.75 m long), a standard under it hangs from its bottom (bolted)
+ */
+export const FLEX_CONN = { bottom: -0.13, top: 0.58, seat: 0.62 };
 
 const rosAt = (L: number) => {
   const out: number[] = [];
@@ -95,6 +109,7 @@ export const FAMILIES: { id: string; kind: DesignKind; gen?: 1 | 2 }[] = [
   { id: 'tube', kind: 'tube' },
   { id: 'spigot', kind: 'spigot' },
   { id: 'UEV', kind: 'clamp' },
+  { id: 'ULS Flex', kind: 'girder' },
 ];
 export const DEFAULT_FAMILIES = FAMILIES.filter((f) => f.gen !== 1).map((f) => f.id);
 
@@ -334,6 +349,14 @@ export const CATALOG: CatalogPart[] = [
   // spigots on a ledger: a standard stands on the ledger
   part('130681', 'UH-Zapfen-2', 'spigot', 0, 'spigot'),
   part('130684', 'UHA-2 Halb m. Zapfen', 'spigot', 0, 'spigot'),
+  // lattice girder ULS Flex (system height 0.5 m): the elements are wedged with both chords into two
+  // rosettes 0.5 m apart, of a standard or of a connector; L: system length (axis to axis)
+  part('124805', 'ULS 50 Flex', 'girder', FLEX_END, 'ULS Flex', { flex: 'end' }),
+  part('124795', 'ULS 100 Flex', 'girder', 1, 'ULS Flex', { flex: 'element' }),
+  part('124790', 'ULS 125 Flex', 'girder', 1.25, 'ULS Flex', { flex: 'element' }),
+  part('124781', 'ULS 150 Flex', 'girder', 1.5, 'ULS Flex', { flex: 'element' }),
+  // connector: a post with two rosettes at the chords (FLEX_CONN); standards stand on it or hang under it
+  part('124806', 'Verbinder ULS Flex', 'connector', FLEX_CONN.top - FLEX_CONN.bottom, 'ULS Flex', { rosettes: [0, FLEX_H] }),
 ];
 
 export const byArticle = new Map(CATALOG.map((p) => [p.article, p]));
@@ -403,7 +426,31 @@ export function partGeom(p: CatalogPart, L = p.L): PartGeom {
     case 'clamp':
       // centred on the axis of the standard (as the PERI CAD block)
       return { lines: [[v(-0.09, -0.065, 0), v(0.09, 0.065, 0)]], rosettes: [] };
+    case 'girder':
+      return { lines: flexLines(p.flex === 'end' ? 'end' : String(L), L), rosettes: [] };
+    case 'connector':
+      // its tube from the bottom; the rosettes at the chords
+      return { lines: [[v(0, 0, 0), v(0, 0, FLEX_CONN.top - FLEX_CONN.bottom)]], rosettes: [v(0, 0, -FLEX_CONN.bottom), v(0, 0, FLEX_H - FLEX_CONN.bottom)] };
   }
 }
+
+/**
+ * Lines of a ULS Flex element from its left system point (axis of the standard or connector) at the
+ * lower rosette: both chords from axis to axis (the analysis takes the element length from them), the
+ * verticals and diagonals of its web (FLEX_WEB); the end element with its head at the left.
+ */
+function flexLines(web: string, L: number): [V3, V3][] {
+  const top = FLEX_CHORD + FLEX_H;
+  const bot = FLEX_CHORD;
+  const w = FLEX_WEB[web] ?? FLEX_WEB.end;
+  const at = (x: number, z: number): V3 => [x, 0.015, z];
+  return [
+    [at(0, top), at(L, top)],
+    [at(0, bot), at(L, bot)],
+    ...w.verts.map((x): [V3, V3] => [at(x, top), at(x, bot)]),
+    ...w.diags.map(([a, b]): [V3, V3] => [at(a, top), at(b, bot)]),
+  ];
+}
+
 
 export const HEAD = { ledger: LEDGER_HEAD, ubk: UBK_HEAD, ubl: UBL_END };

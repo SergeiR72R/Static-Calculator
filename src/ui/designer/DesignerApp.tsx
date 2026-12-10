@@ -66,7 +66,9 @@ function Catalog({ tool, setTool }: { tool: Tool; setTool: (t: Tool) => void }) 
                         >
                           <PartIcon part={c} />
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-xs font-medium">{c.desc}</span>
+                            <span className="block text-xs leading-snug font-medium break-words" title={c.desc}>
+                              {c.desc}
+                            </span>
                             <span className="num block text-[11px] text-slate-500">
                               {c.article}
                               {c.kg !== undefined && ` · ${fmt.num(c.kg, 2)} kg`}

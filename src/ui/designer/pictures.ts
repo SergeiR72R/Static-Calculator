@@ -1,7 +1,7 @@
 /**
  * Pictures of the PERI UP parts (drawings of the PERI catalogue, given by the user), inlined into the
  * page. Standards by their length and series (the "-2" parts look the same), ledgers by UH / UHV,
- * diagonals, base jacks and brackets UCM one picture each.
+ * diagonals, base jacks and brackets UCM one picture each; ULS Flex: the front views of the PERI CAD blocks.
  */
 import type { CatalogPart } from '../../designer/catalog';
 import uvr50 from './pictures/uvr50.png?inline';
@@ -23,6 +23,11 @@ import ucb from './pictures/ucb.png?inline';
 import ubl from './pictures/ubl.png?inline';
 import uvb24 from './pictures/uvb24.png?inline';
 import uvb49 from './pictures/uvb49.png?inline';
+import uls50 from './pictures/uls50.png?inline';
+import uls100 from './pictures/uls100.png?inline';
+import uls125 from './pictures/uls125.png?inline';
+import uls150 from './pictures/uls150.png?inline';
+import ulsconn from './pictures/ulsconn.png?inline';
 
 const UVR: [number, string][] = [
   [0.5, uvr50],
@@ -59,6 +64,10 @@ export function partPicture(p: CatalogPart): string | undefined {
       return ubk;
     case 'bracket':
       return p.L < 0.4 ? ucb : ucm;
+    case 'girder':
+      return p.flex === 'end' ? uls50 : nearest([[1, uls100], [1.25, uls125], [1.5, uls150]], p.L);
+    case 'connector':
+      return ulsconn;
     default:
       return undefined;
   }

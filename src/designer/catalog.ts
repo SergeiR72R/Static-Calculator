@@ -11,7 +11,8 @@ import { FLEX_WEB } from '../sections/lattice';
 
 export type DesignKind = 'jack' | 'base' | 'standard' | 'ledger' | 'clamp' | 'bracket' | 'diagonal' | 'ubl' | 'tube' | 'spigot' | 'girder' | 'connector';
 
-export const DESIGN_KINDS: DesignKind[] = ['standard', 'base', 'jack', 'ledger', 'clamp', 'bracket', 'diagonal', 'ubl', 'girder', 'connector', 'tube', 'spigot'];
+// the ULS Flex connectors are not offered: they are set with the elements at their joints
+export const DESIGN_KINDS: DesignKind[] = ['standard', 'base', 'jack', 'ledger', 'clamp', 'bracket', 'diagonal', 'ubl', 'girder', 'tube', 'spigot'];
 
 export interface CatalogPart {
   /** article number of PERI */

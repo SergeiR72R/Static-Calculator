@@ -412,11 +412,11 @@ test('designer: a point load on a ledger — placed with its tool, changed in th
   await page.addInitScript((d) => localStorage.setItem('balken.designer', d), JSON.stringify(design));
   await page.goto('/');
   await page.getByTestId('mode-designer').click();
-  // the ULS Flex parts are in the catalogue
+  // the ULS Flex elements are in the catalogue
   await page.getByTestId('designer-kind-girder').click();
   await expect(page.getByTestId('designer-cat-124805')).toBeVisible();
-  await page.getByTestId('designer-kind-connector').click();
-  await expect(page.getByTestId('designer-cat-124806')).toBeVisible();
+  // (the connectors are set with the elements, not offered in the catalogue)
+  await expect(page.getByTestId('designer-kind-connector')).toHaveCount(0);
   await page.getByTestId('designer-canvas').scrollIntoViewIfNeeded();
   // the tool: 1 kN variable downwards on the ledger under the pointer
   await page.getByTestId('designer-tool-load').click();

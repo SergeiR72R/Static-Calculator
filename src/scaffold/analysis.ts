@@ -1022,15 +1022,18 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
       lcr[k] = Math.max((hi - lo) * (top ? 2 : 1), 0.25);
     });
   }
-  // a plane section: buckling out of its plane between the levels where ledgers, brackets or anchors
-  // hold the standard across (the ledgers of the other direction at the same levels, as by hand with
-  // the buckling length of the ledger spacing), with the free top as a cantilever
+  // a plane section: buckling out of its plane between the levels where ledgers, brackets, lattice
+  // girders (ULS Flex: their chords in the rosettes, as ledgers) or anchors hold the standard across
+  // (the ledgers of the other direction at the same levels, as by hand with the buckling length of
+  // the ledger spacing), with the free top as a cantilever
   const lcrOut = new Float64Array(frame.members.length);
   if (model.plane) {
     const across = new Uint8Array(frame.nodes.length);
+    // the parts of the lattice girders: their links to the standards hold them as a ledger
+    const girderParts = new Set(members.filter((x) => x.kind === 'girder').map((x) => x.part));
     frame.members.forEach((m, k) => {
       const kd = members[k].kind;
-      if (kd === 'ledger' || kd === 'bracket' || kd === 'anchor' || kd === 'jack' || members[k].tie) {
+      if (kd === 'ledger' || kd === 'bracket' || kd === 'anchor' || kd === 'jack' || kd === 'girder' || (kd === 'link' && girderParts.has(members[k].part)) || members[k].tie) {
         across[m.i] = 1;
         across[m.j] = 1;
       }

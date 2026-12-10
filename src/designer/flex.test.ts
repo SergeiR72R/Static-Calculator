@@ -102,6 +102,32 @@ describe('designer: ULS Flex lattice girders', () => {
   });
 });
 
+describe('designer: a lone standard carrying a ULS Flex girder', () => {
+  it('is held across the section at the girder (as by ledgers): buckling out of the plane between the girder and the base', () => {
+    const d = emptyDesign();
+    for (const x of [0, 4, 6]) {
+      place(d, 'UJB 38-50/30', x, 0);
+      place(d, 'UVB 24', x, 0.3);
+      place(d, 'UVR 300', x, 1.5);
+      place(d, 'UVR 200', x, 4);
+    }
+    const lv = [...new Set(rosettes(d).filter((r) => r.x === 4).map((r) => r.z))].sort((a, b) => a - b);
+    const at = (z: number) => lv.reduce((a, b) => (Math.abs(b - z) < Math.abs(a - z) ? b : a));
+    for (const z of [0.33, 2.33, 4.33]) place(d, 'UH 200 Plus', 5, at(z))[0].deck = { width: 2.5, work: z > 4, cls: 3 };
+    place(d, 'UBK 200/200', 5, at(1.33));
+    place(d, 'UBK 200/200', 5, at(3.33));
+    const zg = at(2.33);
+    for (const [name, x] of [['ULS 50 Flex', 0.25], ['ULS 150 Flex', 1.2], ['ULS 150 Flex', 2.7], ['ULS 50 Flex', 3.75]] as const) place(d, name, x, zg + 0.25)[0].deck = { width: 2.5, work: false, cls: 3 };
+    const lone = d.parts.find((p) => p.x === 0 && p.article === art('UVR 300').article)!;
+    const { r } = run(d);
+    const lcr = r.checks.filter((c) => c.part === lone.id && c.check === 'buckling').map((c) => Number(/L_cr = ([\d.]+)/.exec(c.detail ?? '')?.[1]));
+    expect(lcr.length).toBeGreaterThan(0);
+    // between the base and the lower chord of the girder (not twice the height of the free column)
+    for (const l of lcr) expect(l).toBeLessThanOrEqual(zg + 0.01);
+    expect(Math.max(...r.checks.filter((c) => c.part === lone.id).map((c) => c.eta))).toBeLessThan(1);
+  });
+});
+
 describe('designer: point loads', () => {
   it('a point load snaps to the axis of a part in 5 cm steps and stays on it', () => {
     const d = exampleDesign();

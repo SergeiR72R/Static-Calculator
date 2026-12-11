@@ -1687,6 +1687,11 @@
         "what": "Place of the load along its part.",
         "why": "A load near the middle of a ledger or girder bends it most; near a node it goes straight into the standard.",
         "effect": "The load always stays on its part. On a ULS Flex girder a load at a connector is checked with the single load of the PERI table at that position."
+      },
+      "method": {
+        "what": "How the section is checked: by the full frame analysis or by the simple calculation with the PERI tables.",
+        "why": "The full analysis includes wind, the notional horizontal load, the stiffness of the nodes, bending of the standards and second order, and is therefore stricter. The simple one repeats a hand calculation: how much load comes to a part and how much the table allows. It is faster and easier to follow, but does not see everything.",
+        "effect": "\"Simple (tables)\": the result is recalculated at every change; it shows the load and the permissible load of each part, the reactions of the supports, the overturning moment, G min of the ballast and the force of the anchors. \"Full (frame analysis)\": calculated on the button with all combinations. If the simple one passes and the full one does not, the reason is usually the wind, missing diagonals or the nodes."
       }
     },
     "tent": {
@@ -1863,7 +1868,84 @@
     },
     "sidesAll": "Scaffold (decks at the section)",
     "sidesAllBoth": "both sides: fields left and right (inner frame)",
-    "sidesAllOne": "one side: one field (end frame)"
+    "sidesAllOne": "one side: one field (end frame)",
+    "simple": {
+      "method": "Calculation",
+      "frame": "Full (frame analysis)",
+      "tables": "Simple (tables)",
+      "live": "Recalculated at once",
+      "intro": "A simple check, as by hand: the loads of the decks, point loads, ballast and the weight of the parts are taken down from part to part (ledger — a single-span beam, bracket, standard) and compared with the permissible loads of the PERI tables (Tabellenbuch). And overturning: is ballast or anchoring needed.",
+      "verdict": {
+        "ok": "Passes by the tables",
+        "fail": "Does not pass",
+        "warn": "Passes, but part of it is not checked",
+        "none": "No loads: set decks or point loads"
+      },
+      "overloaded": "Checks above 100 %: {n}.",
+      "tips": "The section overturns.",
+      "unchecked": "See the notes below.",
+      "parts": "Parts and permissible loads ({n})",
+      "col": {
+        "load": "Load",
+        "zul": "Permissible"
+      },
+      "check": {
+        "ledger": "Ledger",
+        "ledgerEnd": "Ledger: end reaction",
+        "bracket": "Bracket",
+        "standard": "Standard",
+        "base": "Base standard",
+        "jack": "Base jack",
+        "diagonal": "Diagonal (strut)",
+        "tube": "Tube with couplers",
+        "girder": "Lattice girder ULS Flex",
+        "anchor": "Anchor"
+      },
+      "note": {
+        "ledgerQ": "line load, zul q — Tabellenbuch p. 24–26",
+        "ledgerF": "single loads as a load in mid-span of the same moment, zul F — Tabellenbuch p. 24–26",
+        "ledgerMixed": "q = {q} and single loads {F} (as in mid-span, zul F = {zulF}) — Tabellenbuch p. 24–26",
+        "ledgerEnd": "zul V — Tabellenbuch p. 24–26",
+        "bracket": "q = {q}, load at the tip F = {F} (zul F = {zulF}) — Tabellenbuch p. 48",
+        "standard": "zul N for the length L_cr = {Lcr} between the ledger levels — Tabellenbuch p. 12",
+        "jack": "N_R / 1.5; the Tabellenbuch has no spindle table (approval Z-8.22-863)",
+        "tension": "tension; carries the hanging standard, V = {V} — Tabellenbuch p. 30–33",
+        "compression": "compression; props the standard, V = {V} — Tabellenbuch p. 30–33",
+        "coupler": "tension, V = {V}; coupler of class B — Tabellenbuch p. 13",
+        "tubeCompression": "compression, V = {V}; tube with couplers — Tabellenbuch p. 13–14",
+        "girder": "span {span}: q = {q}, single loads {F} — PERI PI 550, Tabellenbuch p. 54–63",
+        "anchor": "by the resistance given for the anchor"
+      },
+      "stability": {
+        "title": "Overturning, ballast, anchors",
+        "stable": "The section stands by itself: neither ballast nor anchors are needed against overturning.",
+        "ballast": "The section does not overturn only with its ballast.",
+        "anchors": "By itself the section overturns ({M} missing) — the anchors hold it: force of an anchor {F} (design value, in equal parts).",
+        "fails": "The section overturns: a holding moment of {M} is missing. Anchors or ballast are needed.",
+        "gmin": "Ballast without a weight: G min = {kg} kg (each).",
+        "gminNone": "Ballast at this place does not hold the section: move it away from the support it overturns about.",
+        "suggestAnchor": "An anchor at the height {z} is enough: force {F} (design value)",
+        "suggestBallast": "or a ballast of {kg} kg at the support x = {x}.",
+        "left": "To the left, about the support x = {x}",
+        "right": "To the right, about the support x = {x}",
+        "moments": "overturning {over} (γ = 1.5), holding {hold} (permanent loads, γ = 0.9)"
+      },
+      "thrust": "{part}: the strut puts a couple of horizontal forces ± {H} on the standard at the levels {zTop} and {zBottom}.",
+      "thrustHeld": "The anchors {anchors} take them.",
+      "thrustFree": "Anchors or diagonals of the bay are needed at these levels: not checked by the simple calculation.",
+      "issue": {
+        "unsupported": "A ledger without a standard at an end: its load goes nowhere",
+        "hanging": "A standard hangs without a diagonal or tube: not covered by the simple calculation",
+        "noTable": "No permissible load in the tables: not checked",
+        "continuous": "A girder on three or more supports: the PERI table is for two end supports",
+        "cycle": "Parts carry each other in a circle",
+        "horizontal": "A horizontal load is counted in the overturning only"
+      },
+      "bases": "Supports (characteristic loads)",
+      "sum": "On the section in all: G = {G}, Q = {Q}.",
+      "limits": "Not included: wind and the notional horizontal load, bending of the standards and the rosette nodes, deflections, second order, sliding. The frame is taken as braced by diagonals or anchors (a standard buckles between the ledger levels), all working decks are loaded at once. Load and permissible load are characteristic (γ_F = 1.5 is in the tables).",
+      "outdoor": "The section is outdoors: wind is not included here — check a free-standing scaffold with the full calculation."
+    }
   },
   "tent": {
     "auto": "from drawing",

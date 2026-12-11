@@ -438,3 +438,77 @@ test('designer: a point load on a ledger — placed with its tool, changed in th
   await page.getByTestId('designer-remove').click();
   await expect(page.getByTestId('designer-load-P1')).toHaveCount(0);
 });
+
+test('designer: the simple check with the tables — loads against permissible loads at once, overturning, G min of the ballast', async ({ page }) => {
+  // a bay of 2.0 m with a bracket of 1.5 m on a UBK-2 (class 5 on it), indoors, no anchors
+  const design = {"name":"","parts":[{"article":"100411","x":0,"z":0,"ext":0.2,"id":"D1"},{"article":"100014","x":0,"z":0.2,"id":"D2"},{"article":"132234","x":0,"z":0.44,"id":"D3"},{"article":"132234","x":0,"z":2.44,"id":"D4"},{"article":"100411","x":2,"z":0,"ext":0.2,"id":"D5"},{"article":"100014","x":2,"z":0.2,"id":"D6"},{"article":"132234","x":2,"z":0.44,"id":"D7"},{"article":"132234","x":2,"z":2.44,"id":"D8"},{"article":"137025","x":0,"z":0.32,"id":"D9"},{"article":"137025","x":0,"z":2.32,"deck":{"width":2.5,"width2":3,"sides":2,"work":false,"cls":3},"id":"D10"},{"article":"137025","x":0,"z":4.32,"deck":{"width":2.5,"width2":3,"sides":2,"work":true,"cls":3},"id":"D11"},{"id":"R1","article":"132239","x":3.5,"z":1.94},{"article":"137020","x":2,"z":2.32,"id":"D13"},{"article":"137020","x":2,"z":4.32,"deck":{"width":2.5,"width2":3,"sides":2,"work":true,"cls":5},"id":"D14"},{"id":"G1","article":"133436","x":3.5,"z":2.32,"dir":-1}],"anchors":[],"ballast":[],"loads":[],"settings":{"loadClass":3,"g":300,"field":2.5,"outdoor":false,"qMax":0,"secured":true}};
+  await page.addInitScript((d) => localStorage.setItem('balken.designer', d), JSON.stringify(design));
+  await page.goto('/');
+  await page.getByTestId('mode-designer').click();
+  // the frame analysis by default: calculated on its button
+  await expect(page.getByTestId('designer-method')).toHaveAttribute('data-method', 'frame');
+  await expect(page.getByTestId('designer-run')).toBeVisible();
+  await expect(page.getByTestId('simple-result')).toHaveCount(0);
+  // the simple check: no button, the result is there at once
+  await page.getByTestId('designer-method-simple').click();
+  await expect(page.getByTestId('designer-method')).toHaveAttribute('data-method', 'simple');
+  await expect(page.getByTestId('designer-run')).toHaveCount(0);
+  await expect(page.getByTestId('designer-simple-live')).toBeVisible();
+  const res = page.getByTestId('simple-result');
+  await expect(res).toHaveAttribute('data-verdict', 'fail');
+  await expect(page.getByTestId('simple-verdict-title')).toHaveText('Не проходит');
+  // the strut carries the post of the bracket: 9.9 kN (and its weight) against zul V = 5.16 kN
+  const strut = page.locator('[data-testid="simple-check-row"][data-part="G1"]');
+  await expect(strut).toHaveAttribute('data-check', 'diagonal');
+  expect(Number(await strut.getAttribute('data-eta'))).toBeGreaterThan(1.9);
+  expect(Number(await strut.getAttribute('data-eta'))).toBeLessThan(2.0);
+  await expect(strut).toContainText('Tabellenbuch');
+  await expect(page.getByTestId('simple-max')).toHaveText(/^19\d %$/);
+  // the ledger of the bracket: 13.2 kN/m of 19.8 kN/m
+  const ledger = page.locator('[data-testid="simple-check-row"][data-part="D14"][data-check="ledger"]');
+  await expect(ledger).toHaveAttribute('data-eta', '0.6667');
+  await expect(ledger).toContainText('13,20 kN/m');
+  await expect(ledger).toContainText('19,80 kN/m');
+  // the parts are coloured by it, the supports show their loads
+  await expect(page.getByTestId('designer-part-G1')).toHaveAttribute('data-eta', /^1\.9/);
+  await expect(page.getByTestId('designer-reaction-D5')).toContainText('V =');
+  await expect(page.getByTestId('simple-base-D5')).toBeVisible();
+  // a row selects its part
+  await strut.click();
+  await expect(page.getByTestId('designer-props')).toContainText('UBK-2 150/200');
+  // it overturns about the right support: what would hold it
+  await expect(res).toHaveAttribute('data-stability', 'fails');
+  await expect(page.getByTestId('simple-tip-right')).toBeVisible();
+  await expect(page.getByTestId('simple-suggest')).toContainText('kg');
+  await expect(page.getByTestId('simple-thrust-G1')).toContainText('4,32');
+  // a ballast on the bottom ledger: its least weight at once
+  await page.getByTestId('designer-canvas').scrollIntoViewIfNeeded();
+  await page.getByTestId('designer-tool-ballast').click();
+  const l = await bbox(page, 'D9');
+  await at(page, l.x + l.width / 2, l.y - 20);
+  await expect(page.getByTestId('designer-ballast-B1')).toBeVisible();
+  await expect(res).toHaveAttribute('data-stability', 'ballast');
+  const kg = Number(await page.getByTestId('simple-gmin').getAttribute('data-kg'));
+  expect(kg).toBeGreaterThan(1500);
+  expect(kg).toBeLessThan(2500);
+  await expect(page.getByTestId('designer-ballast-label-B1')).toHaveText(/^G min = [\d\s ]+ kg$/);
+  // taken as its weight it holds; less does not
+  await page.getByTestId('designer-ballast-take-B1').click();
+  await expect(page.getByTestId('designer-ballast-kg-B1')).toHaveValue(String(kg));
+  await expect(res).toHaveAttribute('data-stability', 'ballast');
+  await expect(page.getByTestId('simple-gmin')).toHaveCount(0);
+  await page.getByTestId('designer-ballast-kg-B1').fill(String(kg - 200));
+  await page.getByTestId('designer-ballast-kg-B1').blur();
+  await expect(res).toHaveAttribute('data-stability', 'fails');
+  // what it leaves out is said; the choice is kept
+  await expect(page.getByTestId('simple-limits')).toContainText('ветер');
+  await page.reload();
+  await page.getByTestId('mode-designer').click();
+  await expect(page.getByTestId('designer-method')).toHaveAttribute('data-method', 'simple');
+  await expect(page.getByTestId('simple-result')).toBeVisible();
+  // back to the frame analysis
+  await page.getByTestId('designer-method-frame').click();
+  await expect(page.getByTestId('simple-result')).toHaveCount(0);
+  await expect(page.getByTestId('designer-run')).toBeVisible();
+  await expect(page.getByTestId('help-designer-method')).toBeVisible();
+});

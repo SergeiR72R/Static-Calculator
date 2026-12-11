@@ -9,12 +9,14 @@ import { DEFAULT_ANALYSIS, type ScaffoldResult } from '../../scaffold/analysis';
 import { analyzeScaffoldParallel } from '../../scaffold/parallel';
 import { assessScaffold } from '../../scaffold/advice';
 import { designGirders } from '../../designer/girders';
+import { simpleCheck } from '../../designer/simple';
 import { Button, Card, CheckField, FoldCard, FoldState, HelpTip, NumberField, SelectField, TextField, cx } from '../common';
 import { useFmt } from '../hooks';
 import { IconTrash, IconUndo, IconRedo } from '../icons';
 import { VerdictPanel } from '../scaffold/VerdictPanel';
 import { DesignCanvas, type Tool } from './DesignCanvas';
 import { PartIcon } from './PartIcon';
+import { SimplePanel } from './SimplePanel';
 
 function ToolButton({ on, onClick, children, testId }: { on: boolean; onClick: () => void; children: ReactNode; testId: string }) {
   return (
@@ -89,7 +91,7 @@ function Catalog({ tool, setTool }: { tool: Tool; setTool: (t: Tool) => void }) 
 }
 
 /** properties of the selected parts: decks of ledgers and brackets, extension of jacks, anchors */
-function Properties({ selected, setSelected }: { selected: string[]; setSelected: (ids: string[]) => void }) {
+function Properties({ selected, setSelected, simpleGmin }: { selected: string[]; setSelected: (ids: string[]) => void; /** simple check: its G min (none: the analysis) */ simpleGmin?: { kg: number | null | undefined } }) {
   const fmt = useFmt();
   const dz = useDesigner();
   const d = dz.design;
@@ -98,6 +100,8 @@ function Properties({ selected, setSelected }: { selected: string[]; setSelected
   const ballastSel = (d.ballast ?? []).filter((b) => selected.includes(b.id));
   const loadsSel = (d.loads ?? []).filter((l) => selected.includes(l.id));
   const run = dz.run && dz.run.design === d ? dz.run : null;
+  // G min of the ballast without a weight: of the simple check when it is the one shown
+  const found: { gmin?: number | null } | null = simpleGmin ? { gmin: simpleGmin.kg } : run;
   if (!parts.length && !anchorsSel.length && !ballastSel.length && loadsSel.length)
     return (
       <div className="space-y-2 text-xs" data-testid="designer-props">
@@ -197,23 +201,23 @@ function Properties({ selected, setSelected }: { selected: string[]; setSelected
                 { value: 'min', label: fmt.t('designer.props.ballastMin') },
                 { value: 'given', label: fmt.t('designer.props.ballastGiven') },
               ]}
-              onChange={(v) => dz.updateBallast(b.id, { kg: v === 'min' ? undefined : (run?.gmin ?? 500) || 500 })}
+              onChange={(v) => dz.updateBallast(b.id, { kg: v === 'min' ? undefined : (found?.gmin ?? 500) || 500 })}
             />
             {b.kg !== undefined ? (
               <NumberField label={`${fmt.t('designer.props.ballastKg')} [kg]`} value={b.kg} onChange={(v) => dz.updateBallast(b.id, { kg: Math.max(0, Math.round(v)) })} help="designer.ballastKg" testId={`designer-ballast-kg-${b.id}`} />
             ) : (
               <div className="flex items-center justify-between gap-2" data-testid={`designer-ballast-gmin-${b.id}`}>
                 <span className="font-semibold">
-                  {run?.gmin === undefined || !run
+                  {found?.gmin === undefined || !found
                     ? fmt.t('designer.props.gminRun')
-                    : run.gmin === null
+                    : found.gmin === null
                       ? fmt.t('designer.props.gminNone')
-                      : run.gmin === 0
+                      : found.gmin === 0
                         ? fmt.t('designer.props.gminZero')
-                        : `G min = ${fmt.num(run.gmin, 0)} kg`}
+                        : `G min = ${fmt.num(found.gmin, 0)} kg`}
                 </span>
-                {!!run?.gmin && (
-                  <Button size="sm" onClick={() => dz.updateBallast(b.id, { kg: run.gmin! })} data-testid={`designer-ballast-take-${b.id}`}>
+                {!!found?.gmin && (
+                  <Button size="sm" onClick={() => dz.updateBallast(b.id, { kg: found.gmin! })} data-testid={`designer-ballast-take-${b.id}`}>
                     {fmt.t('designer.props.gminTake')}
                   </Button>
                 )}
@@ -585,6 +589,10 @@ export default function DesignerApp() {
   }, [fresh]);
   const kg = bom.reduce((s, r) => s + (r.kg ?? 0) * r.count, 0);
   const s = d.settings;
+  // the simple check with the tables: at once, with every change of the section
+  const simple = view.method === 'simple';
+  const sr = useMemo(() => (simple && !errors.length ? simpleCheck(d) : null), [simple, d, errors.length]);
+  const simpleReactions = useMemo(() => (sr && view.reactions ? sr.bases.map((b) => ({ part: b.part, Vmax: b.G + b.Q, Vmin: b.G })) : []), [sr, view.reactions]);
 
   return (
     <main className="no-print grid flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[300px_1fr_320px]" data-testid="designer-app">
@@ -655,13 +663,31 @@ export default function DesignerApp() {
         <Card
           title={fmt.t('designer.title')}
           actions={
-            <Button variant="primary" size="sm" onClick={() => void calc()} disabled={!!busy || errors.length > 0} data-testid="designer-run">
-              {busy ?? fmt.t(run ? 'designer.calc.rerun' : 'designer.calc.run')}
-            </Button>
+            simple ? (
+              <span className="text-[11px] text-slate-500" data-testid="designer-simple-live">
+                {fmt.t('designer.simple.live')}
+              </span>
+            ) : (
+              <Button variant="primary" size="sm" onClick={() => void calc()} disabled={!!busy || errors.length > 0} data-testid="designer-run">
+                {busy ?? fmt.t(run ? 'designer.calc.rerun' : 'designer.calc.run')}
+              </Button>
+            )
           }
         >
           <p className="mb-2 text-xs text-slate-600 dark:text-slate-300">{fmt.t('designer.intro')}</p>
-          <div className="mb-2 flex flex-wrap items-end gap-2">
+          <div className="mb-2 flex flex-wrap items-center gap-1" data-testid="designer-method" data-method={simple ? 'simple' : 'frame'}>
+            <span className="me-1 flex items-center gap-1 text-xs font-medium">
+              {fmt.t('designer.simple.method')} <HelpTip id="designer.method" title={fmt.t('designer.simple.method')} />
+            </span>
+            <ToolButton on={!simple} onClick={() => dz.setView({ method: 'frame' })} testId="designer-method-frame">
+              {fmt.t('designer.simple.frame')}
+            </ToolButton>
+            <ToolButton on={simple} onClick={() => dz.setView({ method: 'simple' })} testId="designer-method-simple">
+              {fmt.t('designer.simple.tables')}
+            </ToolButton>
+          </div>
+          {simple && <p className="mb-2 text-xs text-slate-600 dark:text-slate-300">{fmt.t('designer.simple.intro')}</p>}
+          <div className={cx('mb-2 flex flex-wrap items-end gap-2', simple && 'hidden')}>
             <SelectField
               className="w-full max-w-sm"
               label={fmt.t('designer.values.label')}
@@ -676,14 +702,18 @@ export default function DesignerApp() {
             />
             {dz.view.values === 'char' && <span className="pb-1.5 text-[11px] text-slate-500">{fmt.t('designer.values.note')}</span>}
           </div>
-          <DesignCanvas tool={tool} setTool={setTool} selected={selected} setSelected={setSelected} eta={eta} points={points} reactions={reactions} anchorForces={anchorForces} shear={shear} unstable={unstable} gmin={fresh ? fresh.gmin : undefined} />
-          {eta && (
+          {simple ? (
+            <DesignCanvas tool={tool} setTool={setTool} selected={selected} setSelected={setSelected} eta={sr ? sr.eta : null} reactions={simpleReactions} anchorForces={sr && view.reactions ? sr.anchors : undefined} gmin={sr ? sr.stability.gmin : undefined} />
+          ) : (
+            <DesignCanvas tool={tool} setTool={setTool} selected={selected} setSelected={setSelected} eta={eta} points={points} reactions={reactions} anchorForces={anchorForces} shear={shear} unstable={unstable} gmin={fresh ? fresh.gmin : undefined} />
+          )}
+          {(simple ? sr : eta) && (
             <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
               {fmt.t('designer.etaLegend')}
               <span className="inline-block h-2 w-3 rounded-sm bg-[#16a34a]" />≤ 70 %
               <span className="inline-block h-2 w-3 rounded-sm bg-[#f59e0b]" />70 – 100 %
               <span className="inline-block h-2 w-3 rounded-sm bg-[#dc2626]" />&gt; 100 %
-              <span>· {fmt.t('designer.pointsLegend')}</span>
+              {!simple && <span>· {fmt.t('designer.pointsLegend')}</span>}
             </p>
           )}
         </Card>
@@ -700,9 +730,10 @@ export default function DesignerApp() {
               ))}
             </ul>
           )}
-          {error && <p className="mb-2 text-xs text-red-600">{error}</p>}
-          <VerdictPanel a={assessment} done={!!run} stale={stale} selected={selected} onSelect={setSelected} />
-          {checks.length > 0 && (
+          {!simple && error && <p className="mb-2 text-xs text-red-600">{error}</p>}
+          {simple && sr && <SimplePanel d={d} r={sr} selected={selected} onSelect={setSelected} />}
+          {!simple && <VerdictPanel a={assessment} done={!!run} stale={stale} selected={selected} onSelect={setSelected} />}
+          {!simple && checks.length > 0 && (
             <details className="mt-3" data-testid="designer-checks">
               <summary className="cursor-pointer text-xs font-semibold text-accent-700 dark:text-accent-300">{fmt.t('designer.checks', { n: checks.length })}</summary>
               <div className="mt-1 max-h-80 overflow-auto">
@@ -751,7 +782,7 @@ export default function DesignerApp() {
 
       <aside className="space-y-3">
         <Card title={fmt.t('designer.props.title')}>
-          <Properties selected={selected} setSelected={setSelected} />
+          <Properties selected={selected} setSelected={setSelected} {...(simple ? { simpleGmin: { kg: sr?.stability.gmin } } : {})} />
         </Card>
         <Card title={fmt.t('designer.settings')} testId="designer-settings">
           <div className="grid grid-cols-1 gap-2">
@@ -788,20 +819,22 @@ export default function DesignerApp() {
               ]}
               onChange={(v) => dz.setSettings({ outdoor: v === 'out' })}
             />
-            <SelectField
-              label={fmt.t('scaffold.calc.splice')}
-              help="designer.secured"
-              value={s.secured === false ? 'free' : 'bolt'}
-              testId="designer-secured"
-              options={[
-                { value: 'bolt', label: fmt.t('designer.securedBolt') },
-                { value: 'free', label: fmt.t('scaffold.calc.spliceFree') },
-              ]}
-              onChange={(v) => dz.setSettings({ secured: v === 'bolt' })}
-            />
-            {s.outdoor && <NumberField label={fmt.t('designer.qMax')} q="areaLoad" showUnit value={s.qMax} onChange={(v) => dz.setSettings({ qMax: Math.max(0, v) })} help="designer.qMax" testId="designer-qmax" />}
+            {!simple && (
+              <SelectField
+                label={fmt.t('scaffold.calc.splice')}
+                help="designer.secured"
+                value={s.secured === false ? 'free' : 'bolt'}
+                testId="designer-secured"
+                options={[
+                  { value: 'bolt', label: fmt.t('designer.securedBolt') },
+                  { value: 'free', label: fmt.t('scaffold.calc.spliceFree') },
+                ]}
+                onChange={(v) => dz.setSettings({ secured: v === 'bolt' })}
+              />
+            )}
+            {!simple && s.outdoor && <NumberField label={fmt.t('designer.qMax')} q="areaLoad" showUnit value={s.qMax} onChange={(v) => dz.setSettings({ qMax: Math.max(0, v) })} help="designer.qMax" testId="designer-qmax" />}
           </div>
-          <p className="mt-2 text-[11px] text-slate-500">{fmt.t('designer.assumptions')}</p>
+          {!simple && <p className="mt-2 text-[11px] text-slate-500">{fmt.t('designer.assumptions')}</p>}
         </Card>
         <ViewCard />
         <FamiliesCard />

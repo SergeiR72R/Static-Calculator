@@ -1,0 +1,313 @@
+import { describe, expect, it } from 'vitest';
+import { ledgerZul } from '../scaffold/upflex';
+import { CATALOG } from './catalog';
+import { emptyDesign, rosettes, snap, type Design, type Placed } from './design';
+import { simpleCheck, type SimpleResult } from './simple';
+
+const art = (name: string) => CATALOG.find((c) => c.name === name)!;
+/** a part placed where it snaps near the point (with the parts set with it) */
+function place(d: Design, name: string, px: number, pz: number): Placed {
+  const c = snap(d, art(name), px, pz);
+  if (!c) throw new Error(`no snap for ${name} at ${px}, ${pz}`);
+  const out: Placed[] = [c.part, ...(c.extra ?? [])].map((p, i) => ({ ...p, id: `D${d.parts.length + 1 + i}` }));
+  d.parts.push(...out);
+  return out[0];
+}
+const check = (r: SimpleResult, part: string, kind: string) => r.checks.find((c) => c.part === part && c.check === kind)!;
+const base = (r: SimpleResult, x: number) => {
+  const b = r.bases.find((q) => q.x === x)!;
+  return (b.G + b.Q) / 1e3;
+};
+
+/** two standards 2.0 m apart on jacks and base standards, `n` standards UVR-2 200 high */
+function frame(d: Design, n: number, xs = [0, 2]) {
+  for (const x of xs) {
+    place(d, 'UJB 38-50/30', x, 0);
+    place(d, 'UVB 24', x, 0.3);
+    for (let i = 0; i < n; i++) place(d, 'UVR-2 200', x, 1.4 + 2 * i);
+  }
+}
+
+/**
+ * section A-A of the PERI training task: standards 2.0 m apart, a bracket of 1.5 m on a UBK-2 150/200
+ * (its post hanging on the diagonal), UHV-2 ledgers, load width (2.5 + 3.0) / 2 = 2.75 m; class 3 on
+ * top of the bay, class 5 on the bracket, decks without service load in between
+ */
+function sectionAA(bottomDeck = false) {
+  const d = emptyDesign();
+  d.settings.outdoor = false;
+  frame(d, 2);
+  for (const x of [0, 2]) place(d, 'UVR-2 300', x, 5.9);
+  const deck = (work: boolean, cls: number) => ({ width: 2.5, width2: 3.0, sides: 2 as const, work, cls });
+  const lo = place(d, 'UHV-2 200', 1, 0.32);
+  lo.deck = bottomDeck ? deck(false, 3) : undefined;
+  place(d, 'UHV-2 200', 1, 2.32).deck = deck(false, 3);
+  place(d, 'UHV-2 200', 1, 4.32).deck = deck(false, 3);
+  const top = place(d, 'UHV-2 200', 1, 6.32);
+  top.deck = deck(true, 3);
+  d.parts.push({ id: 'R1', article: art('UVR-2 300').article, x: 3.5, z: 1.94 });
+  place(d, 'UHV-2 150', 2.75, 2.32).deck = undefined;
+  const r4 = place(d, 'UHV-2 150', 2.75, 4.32);
+  r4.deck = deck(true, 5);
+  d.parts.push({ id: 'G1', article: art('UBK-2 150/200').article, x: 3.5, z: 2.32, dir: -1 });
+  const std = (x: number, low: boolean) => d.parts.find((p) => p.x === x && p.article === art('UVR-2 200').article && (low ? p.z < 2 : p.z > 2))!;
+  d.anchors.push({ id: 'A1', part: std(0, false).id, z: 4.32, angle: 180 });
+  return { d, lo, top, r4, middle: std(2, true), left: std(0, true) };
+}
+
+describe('designer: the simple check with the tables of PERI', () => {
+  it('section A-A as calculated by hand: ledgers, standard, strut, supports', () => {
+    const { d, top, r4, middle } = sectionAA(true);
+    // by hand the weight of the scaffold itself is left out
+    const r = simpleCheck(d, { selfWeight: false });
+    // v1 = (2.0 + 0.3) · 2.75 = 6.32 kN/m, zul q = 13.6 kN/m (UHV-2 200): 46 %
+    expect(check(r, top.id, 'ledger')).toMatchObject({ sym: 'q', zul: 13600, note: 'ledgerQ' });
+    expect(check(r, top.id, 'ledger').load).toBeCloseTo(6325, 6);
+    expect(check(r, top.id, 'ledger').eta).toBeCloseTo(6.325 / 13.6, 6);
+    // v2 = (4.5 + 0.3) · 2.75 = 13.2 kN/m, zul q = 19.8 kN/m (UHV-2 150): 67 %
+    expect(check(r, r4.id, 'ledger').eta).toBeCloseTo(13.2 / 19.8, 6);
+    // standard 2: N = 6.3 + 10.7 + 9.9 + 0.8 = 27.8 kN, zul N = 24.6 kN for 2.0 m (Tabellenbuch p. 12): 113 %
+    const s = check(r, middle.id, 'standard');
+    expect(s.load / 1e3).toBeCloseTo(27.77, 1);
+    expect(s.zul / 1e3).toBeCloseTo(24.6, 1);
+    expect(s.params).toMatchObject({ Lcr: 2 });
+    expect(s.eta).toBeCloseTo(1.13, 2);
+    // the post of the bracket hangs on the UBK-2 150/200: A = 19.8 / 2 = 9.9 kN, zul V = 5.16 kN: 192 %
+    const g = check(r, 'G1', 'diagonal');
+    expect(g.note).toBe('tension');
+    expect(g.params!.V).toBeCloseTo(9900, 6);
+    expect(g.eta).toBeCloseTo(1.92, 2);
+    // supports A = 8.8 kN, B = 28.6 kN
+    expect(base(r, 0)).toBeCloseTo(8.8, 1);
+    expect(base(r, 2)).toBeCloseTo(28.6, 1);
+    // the chords of the bracket: 9.9 kN · 1.5 m / 2.0 m = 7.43 kN at 4.32 m and 2.32 m
+    expect(r.thrusts).toHaveLength(1);
+    expect(r.thrusts[0]).toMatchObject({ part: 'G1', on: d.parts.find((p) => p.x === 2 && p.z > 2 && p.z < 3)!.id, zTop: 4.32, zBottom: 2.32, held: false });
+    expect(r.thrusts[0].H / 1e3).toBeCloseTo(7.425, 6);
+    expect(r.maxEta).toBeCloseTo(g.eta, 9);
+    expect(r.eta.get('G1')).toBeCloseTo(g.eta, 9);
+    // all the loads arrive at the supports
+    expect(r.bases.reduce((a, b) => a + b.G + b.Q, 0)).toBeCloseTo(r.sumG + r.sumQ, 3);
+    expect(r.issues).toEqual([]);
+    // with its own weight a little more everywhere
+    const w = simpleCheck(d);
+    expect(check(w, middle.id, 'standard').load).toBeGreaterThan(s.load);
+    expect(check(w, middle.id, 'standard').load).toBeLessThan(s.load * 1.05);
+    expect(w.bases.reduce((a, b) => a + b.G + b.Q, 0)).toBeCloseTo(w.sumG + w.sumQ, 3);
+    // the ledgers are compared with the loads on them, without their own weight
+    expect(check(w, top.id, 'ledger').load).toBeCloseTo(6325, 6);
+  });
+
+  it('section A-A: it overturns about the middle support; anchors or the least ballast hold it', () => {
+    const { d, lo, left } = sectionAA();
+    const r = simpleCheck(d, { selfWeight: false });
+    // about the support at 2.0 m: 1.5 · 19.8 kN · 0.75 m = 22.3 kNm against 0.9 · 3 decks of 1.65 kN · 1.0 m
+    const tip = r.stability.tips.find((t) => t.side === 'right')!;
+    expect(tip.x).toBe(2);
+    expect(tip.over / 1e3).toBeCloseTo(1.5 * 19.8 * 0.75, 3);
+    expect(tip.hold / 1e3).toBeCloseTo(0.9 * 3 * 1.65, 3);
+    expect(r.stability.tips.find((t) => t.side === 'left')!.over).toBe(0);
+    // held by its anchor: what is missing over its height
+    expect(r.stability.state).toBe('anchors');
+    expect(r.anchors.get('A1')! / 1e3).toBeCloseTo((22.275 - 4.455) / 4.32, 3);
+    // an anchor in each level of the bracket takes its chord force (design value), as by hand
+    d.anchors.push({ id: 'A2', part: left.id, z: 2.32, angle: 180 });
+    const two = simpleCheck(d, { selfWeight: false });
+    expect(two.thrusts[0]).toMatchObject({ held: true, anchors: ['A1', 'A2'] });
+    expect(two.anchors.get('A2')! / 1e3).toBeCloseTo(1.5 * 7.425, 2);
+    // a resistance given for the anchor is compared with it
+    d.anchors[1].limit = 9100 * 1.5;
+    expect(check(simpleCheck(d, { selfWeight: false }), 'A2', 'anchor').eta).toBeCloseTo(7.425 / 9.1, 2);
+    // without anchors it overturns; what would hold it
+    d.anchors = [];
+    const free = simpleCheck(d, { selfWeight: false });
+    expect(free.stability.state).toBe('fails');
+    expect(free.stability.missing / 1e3).toBeCloseTo(17.82, 2);
+    expect(free.stability.suggest).toMatchObject({ ballastX: 0, ballastKg: 1010 });
+    // ballast on the bottom ledger: G min by hand 1855 kg at the lever 1.0 m, 3700 kg at 0.5 m
+    for (const [x, hand] of [[1, 1855], [1.5, 3700]]) {
+      d.ballast = [{ id: 'B1', part: lo.id, x, w: 0.8 }];
+      const g = simpleCheck(d, { selfWeight: false }).stability;
+      expect(g.state).toBe('ballast');
+      expect(g.gmin!).toBeGreaterThan(hand);
+      expect(g.gmin!).toBeLessThan(hand * 1.1);
+      // the weight of the scaffold helps to hold it
+      const own = simpleCheck(d).stability.gmin!;
+      expect(own).toBeLessThan(g.gmin!);
+      expect(own).toBeGreaterThan(hand);
+      // that weight holds, 10 kg less do not
+      d.ballast[0].kg = own;
+      expect(simpleCheck(d).stability.state).toBe('ballast');
+      d.ballast[0].kg = own - 10;
+      expect(simpleCheck(d).stability.state).toBe('fails');
+    }
+    // a ballast on the side it overturns to holds nothing
+    const r4 = d.parts.find((p) => p.article === art('UHV-2 150').article && p.z > 4)!;
+    d.ballast = [{ id: 'B1', part: r4.id, x: 2.75, w: 0.8 }];
+    expect(simpleCheck(d).stability.gmin).toBeNull();
+  });
+
+  it('task B of the training: the strut UBK-2 in compression, the standard, the supports, G min', () => {
+    const d = emptyDesign();
+    d.settings.outdoor = false;
+    frame(d, 2);
+    const deck = (work: boolean) => ({ width: 2.5, width2: 3.0, sides: 2 as const, work, cls: 3 });
+    const lo = place(d, 'UHV-2 200', 1, 0.32);
+    lo.deck = deck(false);
+    place(d, 'UHV-2 200', 1, 2.32).deck = deck(false);
+    place(d, 'UHV-2 200', 1, 4.32).deck = deck(true);
+    d.parts.push({ id: 'R1', article: art('UVR-2 100').article, x: 3.5, z: 3.94 });
+    place(d, 'UHV-2 150', 2.75, 4.32).deck = deck(true);
+    d.parts.push({ id: 'G1', article: art('UBK-2 150/200').article, x: 2, z: 2.32, dir: 1 });
+    const middle = d.parts.find((p) => p.x === 2 && p.article === art('UVR-2 200').article && p.z < 2)!;
+    const r = simpleCheck(d, { selfWeight: false });
+    // UBK-2 in compression: 0.75 m · 2.75 m · 2.3 kN/m² = 4.74 kN, zul 4.79 kN: 98 %
+    expect(check(r, 'G1', 'diagonal').note).toBe('compression');
+    expect(check(r, 'G1', 'diagonal').params!.V).toBeCloseTo(4743.75, 3);
+    expect(check(r, 'G1', 'diagonal').eta).toBeCloseTo(0.98, 1);
+    // standard: N = 16.6 kN, zul 24.6 kN: 67 %
+    expect(check(r, middle.id, 'standard').load / 1e3).toBeCloseTo(16.6, 1);
+    expect(check(r, middle.id, 'standard').eta).toBeCloseTo(0.67, 1);
+    // supports A = 8.0 kN, B = 17.4 kN
+    expect(base(r, 0)).toBeCloseTo(8.0, 1);
+    expect(base(r, 2)).toBeCloseTo(17.46, 2);
+    // G min at the lever 0.5 m by hand: 1407 kg
+    d.ballast = [{ id: 'B1', part: lo.id, x: 1.5, w: 0.8 }];
+    expect(simpleCheck(d, { selfWeight: false }).stability.gmin).toBe(1410);
+  });
+
+  it('ledgers: the loads of the tables give 100 %; single loads by the table of the load in mid-span, the end reaction', () => {
+    for (const [name, L] of [['UH-2 150', 1.5], ['UH-2 100', 1], ['UHV-2 250', 2.5], ['UH 200 Plus', 2]] as const) {
+      const zul = ledgerZul('PLUS', /UHV/.test(name), L)!;
+      const d = emptyDesign();
+      frame(d, 1, [0, L]);
+      const z = rosettes(d).map((q) => q.z).find((v) => v > 1.9)!;
+      const p = place(d, name, L / 2, z);
+      // class 3 (2.0 kN/m²) + 0.3 on the width that gives zul q
+      p.deck = { width: zul.q / 2300, work: true, cls: 3 };
+      expect(check(simpleCheck(d), p.id, 'ledger').eta, name).toBeCloseTo(1, 6);
+      // the permissible load in mid-span
+      p.deck = undefined;
+      d.loads = [{ id: 'P1', part: p.id, x: L / 2, z, F: zul.F, case: 'Q' }];
+      let r = simpleCheck(d);
+      expect(check(r, p.id, 'ledger'), name).toMatchObject({ sym: 'F', note: 'ledgerF' });
+      expect(check(r, p.id, 'ledger').eta, name).toBeCloseTo(1, 6);
+      expect(check(r, p.id, 'ledgerEnd').eta, name).toBeCloseTo(zul.F / 2 / zul.V, 6);
+      // at a quarter of the span: 3/4 of the moment, 3/4 of the load at the near end
+      d.loads[0].x = L / 4;
+      r = simpleCheck(d);
+      expect(check(r, p.id, 'ledger').eta, name).toBeCloseTo(0.75, 6);
+      expect(check(r, p.id, 'ledgerEnd').load, name).toBeCloseTo(0.75 * zul.F, 3);
+      // with a deck: q / zul q + F / zul F
+      p.deck = { width: zul.q / 2300 / 2, work: true, cls: 3 };
+      r = simpleCheck(d);
+      expect(check(r, p.id, 'ledger').note).toBe('ledgerMixed');
+      expect(check(r, p.id, 'ledger').eta, name).toBeCloseTo(0.5 + 0.75, 6);
+    }
+    // the table: UH Plus / UH-2 200: 3.49 kN/m, 3.52 kN, 10.0 kN; 100 (2.4 mm): V 14.0 kN; UHV 250: 8.53 / 9.33 / 20.3
+    expect(ledgerZul('PLUS', false, 2)).toEqual({ q: 3490, F: 3520, V: 10000 });
+    expect(ledgerZul('PLUS', false, 1)).toEqual({ q: 18300, F: 8620, V: 14000 });
+    expect(ledgerZul('PLUS', true, 2.5)).toEqual({ q: 8530, F: 9330, V: 20300 });
+    expect(ledgerZul('PLUS', true, 1)).toBeUndefined();
+  });
+
+  it('a standard on the spigot of a bracket UCM and on a spigot on a ledger: single loads of their carriers', () => {
+    const d = emptyDesign();
+    frame(d, 1);
+    const lv = [...new Set(rosettes(d).map((q) => q.z))].sort((a, b) => a - b);
+    const z = lv.find((v) => v > 1.9)!;
+    const led = place(d, 'UH-2 200', 1, z);
+    place(d, 'UH-2 200', 1, lv[0]);
+    const sp = place(d, 'UH-Zapfen-2', 0.5, z + 0.05);
+    const on = place(d, 'UVR-2 100', sp.x, z + 0.3);
+    const br = place(d, 'UCM 75 mit Zapfen', 2.4, z);
+    const tip = place(d, 'UVR-2 100', br.x + 0.75, z + 0.3);
+    expect([sp.x, on.x, br.x, tip.x]).toEqual([0.5, 0.5, 2, 2.75]);
+    d.loads = [
+      { id: 'P1', part: on.id, x: on.x, z: on.z + 0.5, F: 2000, case: 'Q' },
+      { id: 'P2', part: tip.id, x: tip.x, z: tip.z + 0.5, F: 2000, case: 'Q' },
+    ];
+    const r = simpleCheck(d, { selfWeight: false });
+    // the bracket (decks of 2.5 m, 0.3 kN/m²): q / 10.6 + F / 3.81 (Tabellenbuch p. 48)
+    expect(check(r, br.id, 'bracket').eta).toBeCloseTo(0.75 / 10.6 + 2 / 3.81, 6);
+    expect(check(r, br.id, 'bracket').params).toMatchObject({ q: 750, F: 2000, zulF: 3810 });
+    // the ledger: its deck and the standard at 0.5 m of 2.0 m (3/4 of the moment in mid-span)
+    expect(check(r, led.id, 'ledger').eta).toBeCloseTo(0.75 / 3.49 + (2 * 0.75) / 3.52, 6);
+    // the standards under them carry these loads
+    expect(base(r, 0) + base(r, 2)).toBeCloseTo((r.sumG + r.sumQ) / 1e3, 6);
+    expect(base(r, 2)).toBeCloseTo(0.75 * 2 + 0.75 * 0.75 + 2 + 0.5, 6);
+    // the bracket alone overturns nothing here: the bay holds it
+    expect(r.stability.state).toBe('stable');
+    expect(r.stability.tips.find((t) => t.side === 'right')!.eta).toBeLessThan(1);
+    // UCB 25 is not in the table: said, not checked
+    const e = emptyDesign();
+    frame(e, 1);
+    const b25 = place(e, 'UCB 25', 2.2, z);
+    b25.deck = { width: 2.5, work: true, cls: 3 };
+    const q = simpleCheck(e);
+    expect(q.checks.some((c) => c.part === b25.id)).toBe(false);
+    expect(q.issues).toContainEqual({ key: 'noTable', parts: [b25.id] });
+  });
+
+  it('a ULS Flex girder by the table of PERI: decks, a standard on a connector, one hanging under it', () => {
+    const d = emptyDesign();
+    d.settings.outdoor = false;
+    for (const x of [0, 0.75, 4.75, 5.5]) {
+      place(d, 'UJB 38-50/30', x, 0);
+      place(d, 'UVB 24', x, 0.3);
+      place(d, 'UVR 200', x, 1.4);
+      place(d, 'UVR 200', x, 3.4);
+    }
+    const lv = [...new Set(rosettes(d).map((q) => q.z))].sort((a, b) => a - b);
+    for (const z of [lv[0], lv.find((v) => v > 1.9)!, lv.find((v) => v > 3.9)!]) for (const x of [0.375, 5.1]) place(d, 'UH 75 Plus', x, z).deck = undefined;
+    const zg = lv.find((v) => v > 2.9)!;
+    const els = [place(d, 'ULS 50 Flex', 1.0, zg + 0.25), place(d, 'ULS 150 Flex', 2.0, zg + 0.25), place(d, 'ULS 150 Flex', 3.5, zg + 0.25), place(d, 'ULS 50 Flex', 4.5, zg + 0.25)];
+    for (const e of els) e.deck = { width: 2.5, work: true, cls: 3 };
+    // span 4.0 m (2 × 150): zul q = 4.124 kN/m, zul F = 12.11 kN at A / C, 13.78 kN at B
+    let r = simpleCheck(d, { selfWeight: false });
+    for (const e of els) expect(check(r, e.id, 'girder').eta).toBeCloseTo(5.75 / 4.124, 6);
+    expect(check(r, els[0].id, 'girder').params).toMatchObject({ span: 4, q: 5750, F: 0 });
+    // its ends on the standards at 0.75 m and 4.75 m: 5.75 kN/m · 4.0 m / 2
+    expect(base(r, 0.75)).toBeCloseTo(11.5, 6);
+    expect(base(r, 4.75)).toBeCloseTo(11.5, 6);
+    const on = place(d, 'UVR 100', 2.75, zg + 0.9);
+    const under = place(d, 'UVR 100', 1.25, zg - 0.6);
+    d.loads = [
+      { id: 'P1', part: on.id, x: on.x, z: on.z + 0.5, F: 3000, case: 'Q' },
+      { id: 'P2', part: under.id, x: under.x, z: under.z + 0.5, F: 2000, case: 'G' },
+    ];
+    r = simpleCheck(d, { selfWeight: false });
+    expect(check(r, els[1].id, 'girder').eta).toBeCloseTo(5.75 / 4.124 + 3 / 13.78 + 2 / 12.11, 6);
+    // by the lever to the two ends
+    expect(base(r, 0.75)).toBeCloseTo(11.5 + 3 * 0.5 + (2 * 3.5) / 4, 6);
+    expect(r.issues).toEqual([]);
+    // a third element: not a configuration of the table
+    d.parts = d.parts.filter((p) => p.id !== on.id && p.id !== under.id);
+    d.loads = [];
+    const longer = emptyDesign();
+    longer.parts = d.parts.filter((p) => !els.includes(p) && p.article !== '124806');
+    expect(simpleCheck(longer).checks.some((c) => c.check === 'girder')).toBe(false);
+  });
+
+  it('what the simple check cannot do it says: a standard hanging without a diagonal, a horizontal load', () => {
+    const { d } = sectionAA();
+    d.parts = d.parts.filter((p) => p.id !== 'G1');
+    const r = simpleCheck(d);
+    expect(r.issues).toContainEqual({ key: 'hanging', parts: ['R1'] });
+    // a tube from the foot of the post up to the standard carries it as the diagonal did: its couplers
+    d.parts.push({ id: 'T1', article: art('Gerüstrohr Ø 48,3').article, x: 3.5, z: 2.32, x2: 2, z2: 4.32 });
+    const t = simpleCheck(d, { selfWeight: false });
+    expect(t.issues).toEqual([]);
+    expect(check(t, 'T1', 'tube')).toMatchObject({ note: 'coupler' });
+    // 9.9 kN over the height 2.0 m of the tube of 2.5 m; a coupler of class B: zul 9.1 kN
+    expect(check(t, 'T1', 'tube').load / 1e3).toBeCloseTo(9.9 / 0.8, 3);
+    expect(check(t, 'T1', 'tube').zul / 1e3).toBeCloseTo(9.09, 2);
+    // a horizontal load: in the overturning only (both ways), and said
+    const std = d.parts.find((p) => p.x === 0 && p.z > 5)!;
+    const before = simpleCheck(d).stability.tips.map((q) => q.over);
+    d.loads = [{ id: 'P1', part: std.id, x: 0, z: 6.32, F: 1000, case: 'Q', dir: 'x' }];
+    const h = simpleCheck(d);
+    expect(h.issues).toContainEqual({ key: 'horizontal', parts: [std.id] });
+    h.stability.tips.forEach((q, i) => expect(q.over - before[i]).toBeCloseTo(1.5 * 1000 * 6.32, 3));
+  });
+});

@@ -159,7 +159,7 @@ export function DesignCanvas({
   /** checks at a point: nodes of the rosettes and joints of the standards */
   points?: { x: number; z: number; eta: number; check: string; part: string; node: number }[];
   /** reactions of the supports (largest V, smallest V, largest H), N, at the base of a part */
-  reactions?: { part: string; Vmax: number; Vmin: number; H: number; lifted?: boolean }[];
+  reactions?: { part: string; Vmax: number; Vmin: number; H?: number; lifted?: boolean }[];
   /** largest force of each anchor, N */
   anchorForces?: Map<string, number>;
   /** shear force of the members at their ends, N (side view: x, z of the ends) */
@@ -490,7 +490,7 @@ export function DesignCanvas({
           const k = cat(p)?.kind;
           const w = k === 'standard' || k === 'base' ? 4 : k === 'diagonal' || k === 'tube' ? 2.2 : 3;
           return (
-            <g key={p.id} data-testid={`designer-part-${p.id}`} data-article={p.article} data-x={p.x} data-z={p.z} data-side={p.side ?? 1}>
+            <g key={p.id} data-testid={`designer-part-${p.id}`} data-article={p.article} data-x={p.x} data-z={p.z} data-side={p.side ?? 1} data-eta={eta?.get(p.id)?.toFixed(4)}>
               {on && ls.map((l, i) => seg(l, i, '#d946ef', w + 6, { strokeOpacity: 0.35 }))}
               {unstable.includes(p.id) && ls.map((l, i) => seg(l, 500 + i, '#dc2626', w + 5, { strokeOpacity: 0.3, strokeDasharray: '2 5' }))}
               {/* reinforced ledger UHV: its bottom chord and posts, and its name */}
@@ -592,9 +592,11 @@ export function DesignCanvas({
               <text x={x + 7} y={y + 12} className="text-[10px] font-semibold" fill="#0f766e">
                 V = {fmt.q(r.Vmax, 'force', 1)}
               </text>
-              <text x={x + 7} y={y + 24} className="text-[10px]" fill="#0f766e">
-                H = {fmt.q(r.H, 'force', 1)}
-              </text>
+              {r.H !== undefined && (
+                <text x={x + 7} y={y + 24} className="text-[10px]" fill="#0f766e">
+                  H = {fmt.q(r.H, 'force', 1)}
+                </text>
+              )}
               {(r.lifted || r.Vmin < -1) && (
                 <text x={x + 7} y={y + 36} className="text-[10px] font-semibold" fill="#b45309">
                   {r.Vmin < -1 ? `V_min = ${fmt.q(r.Vmin, 'force', 1)}` : fmt.t('designer.lifted')}

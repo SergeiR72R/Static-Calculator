@@ -295,6 +295,40 @@ E = 210 000 N/mm², G = 81 000 N/mm², γ_M = 1,1.
 Zulässige Stielnormalkraft (Knicken, w0 = l/250, beidseitig gelenkig): zul N = κ·N_Rd/1,5.
 Kupplungen EN 74-1 Klasse B: Normalkupplung RA zul. 9,1 kN (Rutschen), Drehkupplung SW 9,1 kN.
 
+### Zulässige Belastungen der Riegel (Tabellenbuch S. 24–26)
+
+Einfeldträger; zul. F: Einzellast in Feldmitte; zul. V: Auflagerkraft (UH 6,60 kN; UH Plus / UH-2
+60×30×2: 10,0 kN, 60×30×2,4 / 3,0 der Längen 100 und 125: 14,0 kN; UHV 20,3 kN). Die Weiterleitung in
+Rosetten und Stiele ist gesondert nachzuweisen; Durchbiegung nicht berücksichtigt.
+
+| L [cm] | UH zul. F / q | UH Plus / UH-2 zul. F / q | UHV / UHV Plus / UHV-2 zul. F / q |
+|---|---|---|---|
+| 25 | 8,18 / 34,8 | 12,2 / 52,0 | – |
+| 33 | – | 12,2 / 52,0 | – |
+| 50 | 8,18 / 34,8 | 12,2 / 52,0 | – |
+| 67 | – | 9,41 / 29,8 | – |
+| 75 | 5,69 / 16,2 | 8,50 / 24,1 | – |
+| 100 | 4,39 / 9,50 | 8,62 / 18,3 | – |
+| 125 | 3,58 / 6,20 | 6,96 / 11,7 | – |
+| 150 | 3,06 / 4,45 | 4,54 / 6,50 | 12,60 / 19,8 |
+| 175 | – | 3,97 / 4,88 | – |
+| 200 | 2,40 / 2,63 | 3,52 / 3,49 | 10,93 / 13,6 |
+| 225 | – | 3,17 / 2,60 | – |
+| 250 | 1,98 / 1,74 | 2,88 / 2,00 | 9,33 / 8,53 |
+| 300 | 1,69 / 1,24 | 2,45 / 1,29 | 8,20 / 6,29 |
+
+(F in kN, q in kN/m; UHV: Obergurt durch Beläge seitlich gehalten.)
+
+Zulässige Stielnormalkraft (S. 12, Knicklänge 200 cm): Ø48,3×3,2 S235/320 28,4 kN; Ø48,3×2,7
+S235/320 (UVR-2) 24,6 kN; Ø48,3×3,6 S355 (UVB) 31,8 kN — gleich κ·N_Rd / 1,5.
+
+Gerüstrohr Ø48,3×3,2 S235 mit Kupplungen Klasse B, zul. Drucklast (S. 14, nur Diagramm, abgelesen;
+e = 57 mm, w0 = l/250): bis 225 cm ≈ 8,4 kN; 250: 7,7; 275: 7,2; 300: 6,6; 325: 6,1; 350: 5,6;
+375: 5,2; 400: 4,8 kN.
+
+Nicht im Tabellenbuch: Spindeln, Anker / Verankerungskräfte, Ballast / Standsicherheit, UCB 25,
+Zapfen auf Riegeln.
+
 ## DIN EN 12811-1 (Schulungsunterlage „DIN EN 12810 und DIN EN 12811“, PERI)
 
 - Verkehrslasten Tabelle 3: LK 1…6 = 0,75 / 1,5 / 2,0 / 3,0 / 4,5 / 6,0 kN/m².

@@ -429,6 +429,47 @@ export function ledgerZulQ(head: LedgerHead, uhv: boolean, L: number): number | 
 }
 
 /**
+ * Permissible single load in mid-span of the ledgers as single-span beams, kN by the system length in
+ * cm (PERI Tabellenbuch 05/2021, p. 24 – 26, column "Einzellast zul. F"; characteristic, γ_F = 1.5
+ * included; UHV: the top chord held sideways by the decks).
+ */
+export const LEDGER_ZUL_F: Record<'UH' | 'PLUS' | 'UHV', Record<number, number>> = {
+  UH: { 25: 8.18, 50: 8.18, 75: 5.69, 100: 4.39, 125: 3.58, 150: 3.06, 200: 2.4, 250: 1.98, 300: 1.69 },
+  PLUS: { 25: 12.2, 33: 12.2, 50: 12.2, 67: 9.41, 75: 8.5, 100: 8.62, 125: 6.96, 150: 4.54, 175: 3.97, 200: 3.52, 225: 3.17, 250: 2.88, 300: 2.45 },
+  UHV: { 150: 12.6, 200: 10.93, 250: 9.33, 300: 8.2 },
+};
+
+/**
+ * Permissible loads of a ledger of the system length L (m) as a single-span beam (Tabellenbuch p. 24 –
+ * 26): line load q, N/m; single load in mid-span F, N; end reaction V, N (UH 6.6 kN; UH Plus / UH-2
+ * 10.0 kN, the profiles of 2.4 / 3 mm of the lengths 100 and 125: 14.0 kN; UHV 20.3 kN). The loads go
+ * on into the rosettes and standards (not in these values). Undefined: the length is not in the table.
+ */
+export function ledgerZul(head: LedgerHead, uhv: boolean, L: number): { q: number; F: number; V: number } | undefined {
+  const fam = uhv ? 'UHV' : head === 'PLUS' ? 'PLUS' : 'UH';
+  const cm = L * 100;
+  const key = Object.keys(LEDGER_ZUL_Q[fam])
+    .map(Number)
+    .find((k) => Math.abs(k - cm) <= 3.05);
+  if (key === undefined || LEDGER_ZUL_F[fam][key] === undefined) return undefined;
+  const V = fam === 'UHV' ? 20.3 : fam === 'UH' ? 6.6 : key === 100 || key === 125 ? 14 : 10;
+  return { q: LEDGER_ZUL_Q[fam][key] * kN, F: LEDGER_ZUL_F[fam][key] * kN, V: V * kN };
+}
+
+/**
+ * Permissible compression of a scaffold tube Ø 48.3 × 3.2 S235 joined with couplers of class B, by its
+ * length between the couplers, N (Tabellenbuch p. 14: a chart, read off; eccentricity of the couplers
+ * 57 mm, bow l / 250): 8.5 kN up to 2.25 m, 4.9 kN at 4.0 m. In tension the coupler: 9.1 kN.
+ */
+export function coupledTubeZul(L: number): number {
+  const pts: [number, number][] = [[2.25, 8.4], [2.5, 7.7], [2.75, 7.2], [3, 6.6], [3.25, 6.1], [3.5, 5.6], [3.75, 5.2], [4, 4.8]];
+  if (L <= pts[0][0]) return pts[0][1] * kN;
+  for (let i = 0; i + 1 < pts.length; i++) if (L <= pts[i + 1][0]) return (pts[i][1] + ((pts[i + 1][1] - pts[i][1]) * (L - pts[i][0])) / (pts[i + 1][0] - pts[i][0])) * kN;
+  // longer than the chart: as the buckling of the tube falls, with the square of the length
+  return pts[pts.length - 1][1] * kN * (4 / L) ** 2;
+}
+
+/**
  * Couplers EN 74-1 class B (EN 12811-1, table C.1, γ_M = 1.1): slip F_s,Rd = 15 / 1.1 = 13.6 kN,
  * pull-apart F_p,Rd = 30 / 1.1 = 27.3 kN, cruciform moment M_B,Rd = 0.8 / 1.1 = 0.727 kNm.
  */

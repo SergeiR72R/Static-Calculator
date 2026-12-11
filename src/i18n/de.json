@@ -1687,6 +1687,11 @@
         "what": "Ort der Last entlang des Bauteils.",
         "why": "Eine Last in Feldmitte biegt Riegel oder Träger am stärksten; am Knoten geht sie direkt in den Stiel.",
         "effect": "Die Last bleibt immer auf ihrem Bauteil. Auf einem ULS Flex Träger wird eine Last am Verbinder mit der Einzellast der PERI-Tabelle an dieser Stelle nachgewiesen."
+      },
+      "method": {
+        "what": "Wie der Schnitt nachgewiesen wird: mit der vollständigen Rahmenberechnung oder einfach nach den PERI-Tabellen.",
+        "why": "Die vollständige Berechnung erfasst Wind, Ersatzhorizontallast, Knotensteifigkeit, Biegung der Stiele und Theorie II. Ordnung und ist deshalb strenger. Die einfache folgt der Handrechnung: wie viel Last kommt am Bauteil an und wie viel lässt die Tabelle zu. Sie ist schneller und leichter nachzuvollziehen, sieht aber nicht alles.",
+        "effect": "„Einfach (Tabellen)“: das Ergebnis wird bei jeder Änderung neu berechnet; gezeigt werden Last und zulässige Last jedes Bauteils, die Auflagerkräfte, das Kippmoment, G min des Ballasts und die Ankerkraft. „Vollständig (Rahmen)“: Berechnung auf Knopfdruck mit allen Kombinationen. Besteht die einfache und die vollständige nicht, liegt es meist am Wind, an fehlenden Diagonalen oder an den Knoten."
       }
     },
     "tent": {
@@ -1863,7 +1868,84 @@
     },
     "sidesAll": "Gerüst (Beläge am Schnitt)",
     "sidesAllBoth": "zweiseitig: Felder links und rechts (Zwischenrahmen)",
-    "sidesAllOne": "einseitig: ein Feld (Endrahmen)"
+    "sidesAllOne": "einseitig: ein Feld (Endrahmen)",
+    "simple": {
+      "method": "Berechnung",
+      "frame": "Vollständig (Rahmen)",
+      "tables": "Einfach (Tabellen)",
+      "live": "Wird sofort neu berechnet",
+      "intro": "Einfacher Nachweis wie von Hand: die Lasten der Beläge, Einzellasten, Ballast und das Eigengewicht werden von Bauteil zu Bauteil abgetragen (Riegel als Einfeldträger, Konsole, Stiel) und mit den zulässigen Lasten der PERI-Tabellen (Tabellenbuch) verglichen. Dazu das Kippen: sind Ballast oder Anker nötig.",
+      "verdict": {
+        "ok": "Nach den Tabellen nachgewiesen",
+        "fail": "Nicht nachgewiesen",
+        "warn": "Nachgewiesen, aber ein Teil ist nicht geprüft",
+        "none": "Keine Lasten: Beläge oder Einzellasten setzen"
+      },
+      "overloaded": "Nachweise über 100 %: {n}.",
+      "tips": "Der Schnitt kippt.",
+      "unchecked": "Siehe Hinweise unten.",
+      "parts": "Bauteile und zulässige Lasten ({n})",
+      "col": {
+        "load": "Last",
+        "zul": "Zulässig"
+      },
+      "check": {
+        "ledger": "Riegel",
+        "ledgerEnd": "Riegel: Auflagerkraft",
+        "bracket": "Konsole",
+        "standard": "Stiel",
+        "base": "Basisstiel",
+        "jack": "Fußspindel",
+        "diagonal": "Diagonale (Strebe)",
+        "tube": "Rohr mit Kupplungen",
+        "girder": "Gitterträger ULS Flex",
+        "anchor": "Anker"
+      },
+      "note": {
+        "ledgerQ": "Streckenlast, zul q — Tabellenbuch S. 24–26",
+        "ledgerF": "Einzellasten als Last in Feldmitte gleichen Moments, zul F — Tabellenbuch S. 24–26",
+        "ledgerMixed": "q = {q} und Einzellasten {F} (wie in Feldmitte, zul F = {zulF}) — Tabellenbuch S. 24–26",
+        "ledgerEnd": "zul V — Tabellenbuch S. 24–26",
+        "bracket": "q = {q}, Last an der Spitze F = {F} (zul F = {zulF}) — Tabellenbuch S. 48",
+        "standard": "zul N für die Knicklänge L_cr = {Lcr} zwischen den Riegelebenen — Tabellenbuch S. 12",
+        "jack": "N_R / 1,5; im Tabellenbuch keine Spindeltabelle (Zulassung Z-8.22-863)",
+        "tension": "Zug; trägt den hängenden Stiel, V = {V} — Tabellenbuch S. 30–33",
+        "compression": "Druck; stützt den Stiel, V = {V} — Tabellenbuch S. 30–33",
+        "coupler": "Zug, V = {V}; Kupplung Klasse B — Tabellenbuch S. 13",
+        "tubeCompression": "Druck, V = {V}; Rohr mit Kupplungen — Tabellenbuch S. 13–14",
+        "girder": "Spannweite {span}: q = {q}, Einzellasten {F} — PERI PI 550, Tabellenbuch S. 54–63",
+        "anchor": "nach der angegebenen Tragfähigkeit des Ankers"
+      },
+      "stability": {
+        "title": "Kippen, Ballast, Anker",
+        "stable": "Der Schnitt steht von selbst: gegen Kippen sind weder Ballast noch Anker nötig.",
+        "ballast": "Der Schnitt kippt nur mit seinem Ballast nicht.",
+        "anchors": "Allein kippt der Schnitt (es fehlen {M}) — die Anker halten ihn: Ankerkraft {F} (Bemessungswert, zu gleichen Teilen).",
+        "fails": "Der Schnitt kippt: es fehlt ein haltendes Moment von {M}. Anker oder Ballast sind nötig.",
+        "gmin": "Ballast ohne Gewicht: G min = {kg} kg (je Stück).",
+        "gminNone": "Ballast an dieser Stelle hält den Schnitt nicht: weiter weg von der Stütze setzen, um die er kippt.",
+        "suggestAnchor": "Ein Anker in der Höhe {z} genügt: Kraft {F} (Bemessungswert)",
+        "suggestBallast": "oder ein Ballast von {kg} kg an der Stütze x = {x}.",
+        "left": "Nach links, um die Stütze x = {x}",
+        "right": "Nach rechts, um die Stütze x = {x}",
+        "moments": "kippend {over} (γ = 1,5), haltend {hold} (ständige Lasten, γ = 0,9)"
+      },
+      "thrust": "{part}: die Strebe gibt ein Paar waagrechter Kräfte ± {H} in den Höhen {zTop} und {zBottom} an den Stiel ab.",
+      "thrustHeld": "Die Anker {anchors} nehmen sie auf.",
+      "thrustFree": "In diesen Höhen sind Anker oder Diagonalen im Feld nötig: mit der einfachen Berechnung nicht geprüft.",
+      "issue": {
+        "unsupported": "Riegel ohne Stiel an einem Ende: seine Last wird nicht abgetragen",
+        "hanging": "Ein Stiel hängt ohne Diagonale oder Rohr: mit der einfachen Berechnung nicht erfasst",
+        "noTable": "Keine zulässige Last in den Tabellen: nicht geprüft",
+        "continuous": "Träger auf drei oder mehr Stützen: die PERI-Tabelle gilt für zwei Endauflager",
+        "cycle": "Bauteile tragen sich gegenseitig im Kreis",
+        "horizontal": "Eine waagrechte Last geht nur in das Kippen ein"
+      },
+      "bases": "Stützen (charakteristische Lasten)",
+      "sum": "Auf dem Schnitt insgesamt: G = {G}, Q = {Q}.",
+      "limits": "Nicht erfasst: Wind und die Ersatzhorizontallast, Biegung der Stiele und die Rosettenknoten, Durchbiegungen, Theorie II. Ordnung, Gleiten. Der Rahmen gilt als durch Diagonalen oder Anker ausgesteift (ein Stiel knickt zwischen den Riegelebenen), alle Arbeitsbeläge sind gleichzeitig belastet. Last und zulässige Last sind charakteristisch (γ_F = 1,5 steckt in den Tabellen).",
+      "outdoor": "Der Schnitt steht im Freien: Wind ist hier nicht erfasst — ein frei stehendes Gerüst mit der vollständigen Berechnung prüfen."
+    }
   },
   "tent": {
     "auto": "aus Zeichnung",

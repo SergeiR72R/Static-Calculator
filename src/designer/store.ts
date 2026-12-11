@@ -30,8 +30,13 @@ export interface DesignView {
    * characteristic values (γ = 1.0, as a hand calculation without partial factors)
    */
   values?: 'design' | 'char';
+  /**
+   * how the section is checked: the frame analysis (default), or the simple check with the tables of
+   * PERI (loads taken down part by part, overturning; no wind, no frame action)
+   */
+  method?: 'frame' | 'simple';
 }
-export const DEFAULT_VIEW: DesignView = { points: 'all', threshold: 0.5, reactions: true, shear: true, ledgerFree: false, values: 'design' };
+export const DEFAULT_VIEW: DesignView = { points: 'all', threshold: 0.5, reactions: true, shear: true, ledgerFree: false, values: 'design', method: 'frame' };
 const UNDO = 100;
 
 export interface DesignRun {

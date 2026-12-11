@@ -11,7 +11,7 @@
  * the levels of their ledgers.
  */
 import { findFlexConfig, standardBuckling } from '../core/latticePeri';
-import { COUPLER, JACK_CHECK, UBK_HEAD, bracketZul, coupledTubeZul, ledgerZul, ubkData, ublData } from '../scaffold/upflex';
+import { COUPLER, UBK_HEAD, bracketZul, coupledTubeZul, ledgerZul, ubkData, ublData } from '../scaffold/upflex';
 import { GRAVITY, BALLAST_STEP, anchorAngle, ballastBeside, type BallastPlace, cat, connectors, deckLoad, deckSpan, ends, flexGirders, seats, standards, type Design, type Placed } from './design';
 import { FLEX_H } from './catalog';
 
@@ -771,7 +771,8 @@ export function simpleCheck(d: Design, opt: SimpleOptions = {}): SimpleResult {
     // (hanging under a girder: in tension)
     if (hanging(v) && !carriers.find((c) => c.h === foot(v).id)?.diags.length) continue;
     if (k === 'jack') {
-      const zul = JACK_CHECK.foot.NR / SIMPLE_GAMMA;
+      // the simple check keeps its round value: 126 kN / 1.5 = 84 kN
+      const zul = 126e3 / SIMPLE_GAMMA;
       put({ part: v.id, check: 'jack', sym: 'N', load: N, zul, eta: N / zul, note: 'jack' });
       continue;
     }

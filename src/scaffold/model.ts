@@ -134,6 +134,8 @@ export interface ScaffoldModel {
     links: number[];
     /** strut: pushes only; its supports at the building (x, y) and the direction into the scaffold */
     strut?: { sups: number[]; dir: [number, number] };
+    /** a scaffold anchor UWT (by its name): the hook at the building is checked too */
+    uwt?: boolean;
   }[];
   /** beam ends supported by assumption */
   assumedSupports: { node: number; sup: number; part: string }[];
@@ -1385,6 +1387,8 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
   const plusLedgers = ledgerParts.filter((w) => ledgerType(w).head === 'PLUS').length >= ledgerParts.length / 2;
   // field L × H of a UBL from its name ("UBL-2 100/100")
   const ublDims = (w: WorldPart) => /(\d{2,3})\s*\/\s*(\d{2,3})/.exec(w.part.name) ?? /(\d{2,3})\s*\/\s*(\d{2,3})/.exec(w.part.desc);
+  // its design from the name: UBL-2 or UBL (compression resistance of annex A, tables A.3 – A.6)
+  const ublDesign = (w: WorldPart): 1 | 2 | undefined => (/UBL-2/i.test(`${w.part.name} ${w.part.desc}`) ? 2 : /\bUBL\b/i.test(`${w.part.name} ${w.part.desc}`) ? 1 : undefined);
   for (const w of st.parts) {
     if (w.cls.kind !== 'diagonal') continue;
     const name = `${w.part.name} ${w.part.desc}`;
@@ -1403,7 +1407,7 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
       const L = len3(pa, pb);
       const dims = ublDims(w);
       const plus = A.c.head === 'PLUS' && B.c.head === 'PLUS';
-      const d = ublData(dims ? Number(dims[1]) / 100 : dist2(nodes[A.node], nodes[B.node]), dims ? Number(dims[2]) / 100 : Math.abs(nodes[B.node][2] - nodes[A.node][2]), plus, L);
+      const d = ublData(dims ? Number(dims[1]) / 100 : dist2(nodes[A.node], nodes[B.node]), dims ? Number(dims[2]) / 100 : Math.abs(nodes[B.node][2] - nodes[A.node][2]), plus, L, ublDesign(w));
       fm.push({ i: A.node, j: B.node, sec: trussSec(d.eaT * CALIB.diag * CALIB.diagUBL), truss: true, ends: [{ offset: A.off }, { offset: B.off }] });
       mm.push({ kind, part: w.part.id, diag: d, g: (partKg(w.part) ?? 3.5 * L) / L });
       continue;
@@ -1429,7 +1433,7 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
       d = dims ? ubhData(Number(dims[1]) / 100, Number(dims[2]) / 100) : ubhData(Lh / Math.SQRT2, Lh / Math.SQRT2);
     } else if (kind === 'ubl') {
       const dims = ublDims(w);
-      d = ublData(dims ? Number(dims[1]) / 100 : Lh, dims ? Number(dims[2]) / 100 : Math.abs(zb - za), plusLedgers, len3(nodes[na], nodes[nb]));
+      d = ublData(dims ? Number(dims[1]) / 100 : Lh, dims ? Number(dims[2]) / 100 : Math.abs(zb - za), plusLedgers, len3(nodes[na], nodes[nb]), ublDesign(w));
     } else {
       // stiffness and slack by the rosettes of the stiffness, resistance by those of the checks
       const r6c = (ka >= 0 && variantAt(ka, za, 'cap')[0] === '2') || (kb >= 0 && variantAt(kb, zb, 'cap')[0] === '2');
@@ -1506,6 +1510,8 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
   // ---- tubes: anchors and bracing
   const anchors: ScaffoldModel['anchors'] = [];
   const anchorTubes = new Set(st.anchors.map((a) => a.id));
+  // scaffold anchors (wall ties) UWT: their hook is checked besides the couplers
+  const uwtParts = new Set(st.parts.filter((w) => /\bUWT\b/i.test(`${w.part.name} ${w.part.desc}`)).map((w) => w.part.id));
   /** couplers joining a bracing tube to an anchor tube away from the standards: [anchor id] → points */
   const tubeAxis = new Map(st.parts.filter((w) => w.cls.kind === 'tube' || w.cls.kind === 'anchor').map((w) => [w.part.id, longestLine(w)] as const));
   const onAxis = (ml: [V3, V3] | null | undefined, q: V3) => {
@@ -1595,7 +1601,7 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
       if (i === 0) node = ns;
       prev = nt;
     }
-    anchors.push({ member: chain[0], part: a.id, node, chain, links, ...(a.strut ? { strut: { sups: farSups, dir: [tubeDir[0], tubeDir[1]] as [number, number] } } : {}) });
+    anchors.push({ member: chain[0], part: a.id, node, chain, links, ...(uwtParts.has(a.id) ? { uwt: true } : {}), ...(a.strut ? { strut: { sups: farSups, dir: [tubeDir[0], tubeDir[1]] as [number, number] } } : {}) });
   }
   for (const w of st.parts) {
     if ((w.cls.kind !== 'tube' && w.cls.kind !== 'anchor') || anchorTubes.has(w.part.id)) continue;

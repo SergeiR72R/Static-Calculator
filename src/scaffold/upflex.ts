@@ -1,6 +1,7 @@
 /**
  * PERI UP Flex: design data of the approval Z-8.22-863 (DIBt, 22.09.2025), section 3.2 and annex A,
- * and of the PERI UP Tabellenbuch (05/2021). See docs/peri-up-flex-data.md. SI units unless noted.
+ * and of the PERI UP Tabellenbuch (05/2021); resistances and check procedures as the PERI ForceControl
+ * Technical Handbook (11/2026) gives them. See docs/peri-up-flex-data.md. SI units unless noted.
  */
 
 const kNcm = 10; // kNcm → N·m
@@ -19,10 +20,12 @@ export interface TubeData {
   name: string;
   A: number;
   I: number;
-  /** design resistances (γM = 1.1, red α_pl = 1.25) */
+  /** design resistances of the gross section (γM = 1.1, α_pl ≤ 1.25; ForceControl handbook 2.1.1) */
   NRd: number;
   MRd: number;
   VRd: number;
+  /** torsion M_pl,t,Rd */
+  MtRd: number;
   fyd: number;
   /** kg/m */
   g: number;
@@ -30,21 +33,21 @@ export interface TubeData {
 
 /** standard tubes Ø 48.3 */
 export const TUBES: Record<'t27' | 't32' | 't36', TubeData> = {
-  t27: { name: 'Ø48,3×2,7 S235/320', A: 3.87 * cm2, I: 10.1 * cm4, NRd: 113 * kN, MRd: 152 * kNcm, VRd: 41.4 * kN, fyd: 291e6, g: 2.91 },
-  t32: { name: 'Ø48,3×3,2 S235/320', A: 4.53 * cm2, I: 11.59 * cm4, NRd: 132 * kN, MRd: 174 * kNcm, VRd: 48.5 * kN, fyd: 291e6, g: 3.56 },
-  t36: { name: 'Ø48,3×3,6 S355', A: 5.06 * cm2, I: 12.71 * cm4, NRd: 163 * kN, MRd: 212 * kNcm, VRd: 60.0 * kN, fyd: 323e6, g: 3.98 },
+  t27: { name: 'Ø48,3×2,7 S235/320', A: 3.87 * cm2, I: 10.1 * cm4, NRd: 112.5 * kN, MRd: 151.9 * kNcm, VRd: 41.4 * kN, MtRd: 148.1 * kNcm, fyd: 291e6, g: 2.91 },
+  t32: { name: 'Ø48,3×3,2 S235/320', A: 4.53 * cm2, I: 11.59 * cm4, NRd: 131.9 * kN, MRd: 174.5 * kNcm, VRd: 48.5 * kN, MtRd: 171.7 * kNcm, fyd: 291e6, g: 3.56 },
+  t36: { name: 'Ø48,3×3,6 S355', A: 5.06 * cm2, I: 12.71 * cm4, NRd: 163.2 * kN, MRd: 212.3 * kNcm, VRd: 60.0 * kN, MtRd: 210.5 * kNcm, fyd: 323e6, g: 3.98 },
 };
 
 /**
  * Net section of a standard at its joint (two holes Ø11 for the bolts), as PERI ForceControl checks
- * the standards there with DIN 4420-1, table 7: N_Rd = (A − 2·11 mm·t)·f_yd; M_Rd from the
- * utilisations of its reports (Ø48.3 × 3.2: 111 kN / 143 kNcm, × 3.6: 138 kN / 168 kNcm reproduce
- * 122 of 123 rows to ±0.01 together with the full section; × 2.7 by the same ratios).
+ * the standards there with DIN 4420-1, table 7: N_Rd = (A − 2·11 mm·t)·f_yd; M_Rd = 0.82·M_pl,Rd
+ * from the utilisations of its reports (Ø48.3 × 3.2: 111.4 kN / 143 kNcm, × 3.6: 137.6 kN / 174 kNcm
+ * reproduce all 123 rows to ±0.01 together with the full section; × 2.7 by the same ratio).
  */
 export const TUBE_NET: Record<'t27' | 't32' | 't36', { NRd: number; MRd: number }> = {
-  t27: { NRd: 95.3 * kN, MRd: 125 * kNcm },
-  t32: { NRd: 111 * kN, MRd: 143 * kNcm },
-  t36: { NRd: 138 * kN, MRd: 168 * kNcm },
+  t27: { NRd: 95.2 * kN, MRd: 124.6 * kNcm },
+  t32: { NRd: 111.4 * kN, MRd: 143 * kNcm },
+  t36: { NRd: 137.6 * kN, MRd: 174 * kNcm },
 };
 
 export const VARIANT_TUBE: Record<Variant, keyof typeof TUBES> = { '1a': 't32', '1b': 't36', '2a': 't32', '2b': 't36', '2c': 't27' };
@@ -59,11 +62,14 @@ export interface LedgerSection {
   /** resistances of the ledger cross-section 50 mm from the standard axis (table 13) */
   w: { N: number; My: number; Vz: number; Mx: number; Mz: number; Vy: number };
   /**
-   * in the span: the full cross-section (PERI Tabellenbuch 05/2021, p. 11 and 25: N_Rd, M_y,Rd of the
-   * profile; the permissible loads of the ledgers follow from it); reinforced ledgers UHV: couple of
-   * the chords. Else as `w`.
+   * in the span: the full cross-section as PERI ForceControl checks it (handbook 2.4 – 2.8: N_pl,Rd,
+   * M_pl,Rd = α_pl·W_el·f_y / γ_M0 with α_pl ≤ 1.25, V_pl,Rd, M_pl,t,Rd; a_w, a_f: shares of the webs and
+   * flanges of the area, ≤ 0.5, EN 1993-1-1, 6.2.9.1); reinforced ledgers UHV: couple of the chords
+   * (N and My only). Else as `w`.
    */
-  span?: { N: number; My: number };
+  span?: { N: number; My: number; Mz?: number; Vy?: number; Vz?: number; Mt?: number; aw?: number; af?: number };
+  /** yield strength of the profile, N/mm² (flexural buckling of the ledger) */
+  fy?: number;
 }
 
 /** ledger profiles RHP 60 × 30 (strong axis y = vertical loads) */
@@ -76,7 +82,8 @@ export const LEDGERS: Record<'r20' | 'r20u' | 'r30' | 'r24' | 'uhv' | 'uhv2', Le
     J: 12.3 * cm4,
     g: 2.7,
     w: { N: 80.4 * kN, My: 123 * kNcm, Vz: 41.0 * kN, Mx: 89.8 * kNcm, Mz: 109 * kNcm, Vy: 46.4 * kN },
-    span: { N: 107.4 * kN, My: 202.4 * kNcm },
+    span: { N: 107.7 * kN, My: 202.3 * kNcm, Mz: 125.4 * kNcm, Vy: 20.7 * kN, Vz: 41.5 * kN, Mt: 120.5 * kNcm, aw: 0.5, af: 0.28 },
+    fy: 355,
   },
   /** ledger UH (first design, S235): in the span the profile of S235 (Tabellenbuch p. 11, 24) */
   r20u: {
@@ -87,7 +94,8 @@ export const LEDGERS: Record<'r20' | 'r20u' | 'r30' | 'r24' | 'uhv' | 'uhv2', Le
     J: 12.3 * cm4,
     g: 2.7,
     w: { N: 80.4 * kN, My: 123 * kNcm, Vz: 41.0 * kN, Mx: 89.8 * kNcm, Mz: 109 * kNcm, Vy: 46.4 * kN },
-    span: { N: 71.1 * kN, My: 134.7 * kNcm },
+    span: { N: 71.3 * kN, My: 133.9 * kNcm, Mz: 83.0 * kNcm, Vy: 13.7 * kN, Vz: 27.4 * kN, Mt: 79.8 * kNcm, aw: 0.5, af: 0.28 },
+    fy: 235,
   },
   r30: {
     name: 'RHP 60×30×3,0 S355',
@@ -97,13 +105,15 @@ export const LEDGERS: Record<'r20' | 'r20u' | 'r30' | 'r24' | 'uhv' | 'uhv2', Le
     J: 17.1 * cm4,
     g: 4.05,
     w: { N: 117 * kN, My: 175 * kNcm, Vz: 60.0 * kN, Mx: 129 * kNcm, Mz: 154 * kNcm, Vy: 67.6 * kN },
-    span: { N: 155.2 * kN, My: 284.6 * kNcm },
+    span: { N: 155.2 * kN, My: 275.7 * kNcm, Mz: 173.9 * kNcm, Vy: 29.9 * kN, Vz: 59.7 * kN, Mt: 170.4 * kNcm, aw: 0.5, af: 0.25 },
+    fy: 355,
   },
   /**
    * reinforced ledger UHV Plus: top chord RHP 60×30×3 (as UH Plus 100 / 125), bottom chord RHP
    * 40×20×3, chord axes 11 cm apart (sections of the PERI ForceControl model). As one beam: both
    * chords for the bending stiffness; at the connection the top chord alone (resistances of r30),
-   * in the span the couple of the chord forces (bottom chord S235/320: 3.01 cm² · 32 / 1.1).
+   * in the span the couple of the chord forces (bottom chord RHP 20×40×3 S355: N_t,Rd = 97.1 kN,
+   * ForceControl handbook 2.4.1).
    */
   uhv: {
     name: 'UHV Plus (RHP 60×30×3 + RHP 40×20×3, h = 11 cm)',
@@ -113,12 +123,13 @@ export const LEDGERS: Record<'r20' | 'r20u' | 'r30' | 'r24' | 'uhv' | 'uhv2', Le
     J: (17.1 + 4.57) * cm4,
     g: 7.2,
     w: { N: 117 * kN, My: 175 * kNcm, Vz: 60.0 * kN, Mx: 129 * kNcm, Mz: 154 * kNcm, Vy: 67.6 * kN },
-    span: { N: 117 * kN + ((3.01 * 32) / 1.1) * kN, My: ((3.01 * 32) / 1.1) * 11 * kNcm },
+    span: { N: 117 * kN + 97.1 * kN, My: 97.1 * 11 * kNcm },
   },
   /**
    * reinforced ledger UHV-2: a lattice as UHV Plus with the top chord of UH-2 (RHP 60×30×2.4 S460);
-   * bottom chord and height as UHV Plus (assumed: RHP 40×20×3, 11 cm). Permissible loads: the UHV
-   * table of the Tabellenbuch (the same for UHV Plus and UHV-2).
+   * bottom chord RHP 20×40×2.5 S355 (N_t,Rd = 83.6 kN, ForceControl handbook 2.4.1; stiffness as UHV
+   * Plus), height as UHV Plus (assumed 11 cm). Permissible loads: the UHV table of the Tabellenbuch
+   * (the same for UHV Plus and UHV-2).
    */
   uhv2: {
     name: 'UHV-2 (RHP 60×30×2,4 S460 + RHP 40×20×3, h = 11 cm)',
@@ -128,7 +139,7 @@ export const LEDGERS: Record<'r20' | 'r20u' | 'r30' | 'r24' | 'uhv' | 'uhv2', Le
     J: (14.3 + 4.57) * cm4,
     g: 6.4,
     w: { N: 95.2 * kN, My: 144 * kNcm, Vz: 48.6 * kN, Mx: 106 * kNcm, Mz: 128 * kNcm, Vy: 55.0 * kN },
-    span: { N: 164.8 * kN + ((3.01 * 32) / 1.1) * kN, My: ((3.01 * 32) / 1.1) * 11 * kNcm },
+    span: { N: 164.8 * kN + 83.6 * kN, My: 83.6 * 11 * kNcm },
   },
   r24: {
     name: 'RHP 60×30×2,4 S460',
@@ -138,9 +149,58 @@ export const LEDGERS: Record<'r20' | 'r20u' | 'r30' | 'r24' | 'uhv' | 'uhv2', Le
     J: 14.3 * cm4,
     g: 3.19,
     w: { N: 95.2 * kN, My: 144 * kNcm, Vz: 48.6 * kN, Mx: 106 * kNcm, Mz: 128 * kNcm, Vy: 55.0 * kN },
-    span: { N: 164.8 * kN, My: 302.2 * kNcm },
+    span: { N: 164.8 * kN, My: 302.9 * kNcm, Mz: 189.0 * kNcm, Vy: 31.7 * kN, Vz: 63.4 * kN, Mt: 183.1 * kNcm, aw: 0.5, af: 0.27 },
+    fy: 460,
   },
 };
+
+/**
+ * Cross-section of a ledger in its span as PERI ForceControl (handbook 2.4 – 2.11; EN 1993-1-1): axial
+ * force (Eq. 6.5 / 6.9), shear with the torsion (Eq. 6.17, 6.23, 6.25: V_pl,T = (1 − M_t / M_pl,t)·V_pl),
+ * bending with the axial force (Eq. 6.31: M_N = min(1; (1 − n) / (1 − 0.5·a))·M_pl; a shear above half
+ * of V_pl reduces the section by ρ = (2·v − 1)², here the whole section, on the safe side) and biaxial
+ * bending (Eq. 6.41: m_y^α + m_z^α, α = min(6; 1.66 / (1 − 1.13·n²))). Sections without M_z (UHV: couple
+ * of the chords): N / N_Rd + M_y / M_y,Rd.
+ */
+export function ledgerSpanCheck(sec: LedgerSection, f: { N: number; My: number; Mz?: number; Vy?: number; Vz?: number; Mx?: number }): { eta: number; eq: string } {
+  const sp = sec.span ?? sec.w;
+  const full = sec.span?.Mz !== undefined ? sec.span : undefined;
+  if (!full) return { eta: Math.abs(f.My) / sp.My + Math.abs(f.N) / sp.N, eq: '6.2' };
+  const mt = Math.abs(f.Mx ?? 0) / full.Mt!;
+  const red = Math.max(1 - mt, 1e-6);
+  const vy = Math.abs(f.Vy ?? 0) / (full.Vy! * red);
+  const vz = Math.abs(f.Vz ?? 0) / (full.Vz! * red);
+  const rho = (v: number) => Math.max(0, 2 * v - 1) ** 2;
+  const k = Math.max(1 - rho(vy) - rho(vz), 1e-6);
+  const n = Math.abs(f.N) / (full.N * k);
+  const mN = (M: number, MRd: number, a: number) => (Math.abs(M) < 1e-9 ? 0 : n >= 1 ? Infinity : Math.abs(M) / (Math.min(1, (1 - n) / (1 - 0.5 * a)) * MRd * k));
+  const my = mN(f.My, full.My, full.aw!);
+  const mz = mN(f.Mz ?? 0, full.Mz!, full.af!);
+  const d = 1 - 1.13 * n * n;
+  const alpha = d > 0 ? Math.min(6, 1.66 / d) : 6;
+  const all: [string, number][] = [
+    [f.N >= 0 ? '6.5' : '6.9', n],
+    ['6.25', Math.max(vy, vz)],
+    ['6.23', mt],
+    ['6.31', Math.max(my, mz)],
+    ['6.41', my ** alpha + mz ** alpha],
+  ];
+  const best = all.reduce((a, b) => (b[1] > a[1] ? b : a));
+  return { eta: best[1], eq: best[0] };
+}
+
+/**
+ * Flexural buckling of a ledger in compression out of its plane (about z), EN 1993-1-1, Eq. 6.46, as
+ * PERI ForceControl (handbook 3.1): buckling curve c, L_cr = system length (UH Plus 300: 9.2 kN,
+ * UH 100: 44.4 kN, UH-2 100: 69.5 kN as its tables). Not for a ledger held sideways by decks or by
+ * ledgers across it; undefined for the reinforced ledgers UHV (chords, not in this model).
+ */
+export function ledgerBuckling(sec: LedgerSection, L: number): { NbRd: number; chi: number } | undefined {
+  if (!sec.fy || sec.span?.Mz === undefined) return undefined;
+  const iz = Math.sqrt(sec.Iz / sec.A);
+  const x = chi(L / iz / (93.9 * Math.sqrt(235 / sec.fy)), 0.49);
+  return { NbRd: x * sec.span.N, chi: x };
+}
 
 /**
  * Moment / rotation of the ledger connection: φ = M / (a − b·|M|), i.e. secant stiffness a − b·|M|
@@ -288,23 +348,39 @@ export function connInteraction(h: LedgerHead, v: Variant, f: ConnForces): { eta
 }
 
 /**
- * Vectorial utilisation of a tube under N and M with the cosine interaction m = cos(π/2·n)
- * (approval Bild 1): I_S = a / b along the ray through (n, m).
+ * Vectorial utilisation of a tube (DIN 4420-1, table 7, as the ForceControl handbook 1.3 / 2.1): the
+ * interaction space m ≤ √(1 − v²)·cos(π/2 · n / √(1 − v²)) with n = N / N_pl,Rd, m = M / M_pl,Rd and
+ * v = √((V_y / V_pl)² + (V_z / V_pl)² + (M_t / M_pl,t)²) ≤ 0.9; the utilisation is |a| / |b| along the
+ * ray through the point of the forces (n, m, v) up to that surface. Without v the cosine interaction
+ * of N and M (approval Bild 1).
  */
-export function tubeUtilisation(n0: number, m0: number): number {
+export function tubeUtilisation(n0: number, m0: number, v0 = 0): number {
   const n = Math.abs(n0);
   const m = Math.abs(m0);
-  const a = Math.hypot(n, m);
-  if (a < 1e-12) return 0;
-  // point on the interaction curve on the ray: t·(n, m) with t·m = cos(π/2·t·n)
+  const v = Math.abs(v0);
+  if (Math.hypot(n, m, v) < 1e-12) return 0;
+  // the ray t·(n, m, v) leaves the space where t·m reaches the surface, at the latest at v = 0.9 or
+  // where the axial force alone fills the section reduced by the shear
+  let hi = n > 1e-12 || v > 1e-12 ? 1 / Math.hypot(n, v) : 1e6;
+  if (v > 1e-12) hi = Math.min(hi, 0.9 / v);
+  const inside = (t: number) => {
+    const r = Math.sqrt(Math.max(1 - (t * v) ** 2, 1e-12));
+    return t * m < r * Math.cos((Math.PI / 2) * Math.min((t * n) / r, 1));
+  };
+  if (inside(hi)) return 1 / hi;
   let lo = 0;
-  let hi = n > 1e-12 ? 1 / n : 1e6;
   for (let k = 0; k < 60; k++) {
     const t = (lo + hi) / 2;
-    if (t * m < Math.cos((Math.PI / 2) * Math.min(t * n, 1))) lo = t;
+    if (inside(t)) lo = t;
     else hi = t;
   }
   return 1 / ((lo + hi) / 2);
+}
+
+/** utilisation of a tube with the resistances R under the section forces (N, N·m): see `tubeUtilisation` */
+export function tubeCheck(R: { NRd: number; MRd: number; VRd: number; MtRd: number }, f: { N: number; My: number; Mz: number; Vy: number; Vz: number; Mx: number }, net?: { NRd: number; MRd: number }): number {
+  const v = Math.hypot(f.Vy / R.VRd, f.Vz / R.VRd, f.Mx / R.MtRd);
+  return tubeUtilisation(f.N / (net ?? R).NRd, Math.hypot(f.My, f.Mz) / (net ?? R).MRd, v);
 }
 
 /**
@@ -478,9 +554,10 @@ export const COUPLER = { FsRd: (15 * kN) / 1.1, FpRd: (30 * kN) / 1.1, MBRd: (80
 export const COUPLER_RD = COUPLER.FsRd;
 
 /**
- * Check of a right-angle coupler as PERI ForceControl (60 utilisations of 9 reports reproduced):
- * the greater of the slip along either tube, max(|F_s1|, |F_s2|) / F_s,Rd (EN 12811-1, table C.1),
- * and the interaction (F_s1 + F_s2) / (2·F_s,Rd) + F_p / F_p,Rd + M / (2·M_B,Rd) (EN 12811-1,
+ * Check of a right-angle coupler as PERI ForceControl (60 utilisations of 9 reports reproduced;
+ * handbook 5.5 / 5.6): the greatest of the single checks of EN 12811-1, table C.1 — slip along either
+ * tube max(|F_s1|, |F_s2|) / F_s,Rd, cruciform moment M / M_B,Rd (the pull-apart force F_p / F_p,Rd is
+ * within the interaction) — and the interaction (F_s1 + F_s2) / (2·F_s,Rd) + F_p / F_p,Rd + M / (2·M_B,Rd) (EN 12811-1,
  * Eq. 10; ForceControl takes the pull-apart force against F_p,Rd and the moment about the axis of
  * the coupler against 2·M_B,Rd). Fs1, Fs2: forces along the two tubes, Fp: across both, M: moment
  * about the axis of the coupler.
@@ -488,17 +565,17 @@ export const COUPLER_RD = COUPLER.FsRd;
 export function couplerUtilisation(Fp: number, Fs1: number, Fs2: number, M = 0): { eta: number; eq: 'C.1' | '10' } {
   const s1 = Math.abs(Fs1);
   const s2 = Math.abs(Fs2);
-  const slip = Math.max(s1, s2) / COUPLER.FsRd;
+  const slip = Math.max(Math.max(s1, s2) / COUPLER.FsRd, Math.abs(M) / COUPLER.MBRd);
   const inter = (s1 + s2) / (2 * COUPLER.FsRd) + Math.abs(Fp) / COUPLER.FpRd + Math.abs(M) / (2 * COUPLER.MBRd);
   return inter > slip ? { eta: inter, eq: '10' } : { eta: slip, eq: 'C.1' };
 }
 
 /**
  * Scaffold tube Ø48.3 × 3.2 of S235 (anchor tubes, bracing tubes) as PERI ForceControl checks it
- * (DIN 4420-1, table 7): N_Rd = A·f_yd = 96.8 kN, M_Rd = 1.25·W_el·f_yd = 128.2 kNcm,
- * V_Rd = 35.6 kN; the torsion with the bending as √(M² + (kT·M_t)²), kT = M_pl / T_pl = 2√3 / π.
+ * (DIN 4420-1, table 7; handbook 2.1.1): N_pl,Rd = 96.9 kN, M_pl,Rd = 1.25·W_el·f_yd = 128.1 kNcm,
+ * V_pl,Rd = 35.6 kN, M_pl,t,Rd = 126.1 kNcm (the torsion goes with the shear into v).
  */
-export const SCAFFOLD_TUBE = { NRd: 96.8 * kN, MRd: 128.2 * kNcm, VRd: 35.6 * kN, kT: (2 * Math.sqrt(3)) / Math.PI };
+export const SCAFFOLD_TUBE = { NRd: 96.9 * kN, MRd: 128.1 * kNcm, VRd: 35.6 * kN, MtRd: 126.1 * kNcm };
 
 /**
  * slip stiffness of a coupler along the tube (secant): 15 kN at a slip of 3 mm, calibrated with PERI
@@ -817,17 +894,43 @@ const UBL_PLUS: number[][] = [
 ];
 
 /**
+ * Compression resistance of the ledger diagonals by their design, kN (approval annex A, tables A.3 –
+ * A.6, as PERI ForceControl takes them: handbook 5.1.1): UBL and UBL-2 at ledgers UH and at UH Plus /
+ * UH-2, by the field "L/H" in cm. The tables 16 / 17 above hold the smaller of the two.
+ */
+const UBL_BY_TYPE: Record<'UH' | 'PLUS', Record<1 | 2, Record<string, number>>> = {
+  UH: {
+    1: { '100/50': 9.64, '150/50': 9.64, '200/50': 9.64, '250/50': 9.44, '300/50': 8.22, '104/100': 9.64, '150/100': 9.64, '200/100': 9.64, '250/100': 9.13, '300/100': 7.72, '100/150': 9.64, '150/150': 9.64, '200/150': 9.46, '250/150': 8.59, '300/150': 6.97, '75/200': 9.64, '100/200': 9.64, '150/200': 9.35, '200/200': 8.69, '250/200': 7.4, '300/200': 6.14 },
+    2: { '100/50': 9.64, '150/50': 9.64, '200/50': 9.64, '250/50': 9.64, '300/50': 7.52, '100/100': 9.64, '150/100': 9.64, '200/100': 9.64, '250/100': 9.05, '300/100': 7.0, '100/150': 9.64, '150/150': 9.64, '200/150': 9.46, '250/150': 7.9, '300/150': 6.3, '75/200': 9.64, '100/200': 9.64, '150/200': 9.56, '200/200': 8.1, '250/200': 6.72, '300/200': 5.49 },
+  },
+  PLUS: {
+    1: { '100/50': 11.9, '150/50': 11.2, '200/50': 10.4, '225/50': 9.93, '250/50': 9.44, '300/50': 8.22, '104/100': 11.4, '150/100': 10.8, '200/100': 10.0, '225/100': 9.61, '250/100': 9.13, '300/100': 7.72, '100/150': 10.7, '150/150': 10.2, '200/150': 9.46, '225/150': 8.85, '250/150': 8.59, '300/150': 6.97, '75/200': 9.96, '100/200': 9.81, '150/200': 9.35, '175/200': 9.05, '200/200': 8.69, '225/200': 8.12, '250/200': 7.4, '300/200': 6.14 },
+    2: { '100/50': 12.3, '150/50': 12.3, '200/50': 11.2, '225/50': 10.5, '250/50': 9.78, '300/50': 7.52, '100/100': 12.3, '150/100': 11.8, '200/100': 10.7, '225/100': 10.0, '250/100': 9.05, '300/100': 7.0, '100/150': 11.6, '150/150': 10.9, '200/150': 9.78, '225/150': 8.85, '250/150': 7.9, '300/150': 6.3, '75/200': 10.5, '100/200': 10.3, '150/200': 9.56, '175/200': 8.85, '200/200': 8.1, '225/200': 7.38, '250/200': 6.72, '300/200': 5.49 },
+  },
+};
+
+/**
  * Ledger diagonal UBL / UBL-2 (tables 16 / 17) for the field L × H at ledgers UH or UH Plus; slack
  * 0.2 cm. The approval gives springs C_d [kN/cm]: EA = C_d · length of the diagonal. The flexibility
  * of the rosettes comes from the springs c_z of the ledgers the diagonal is fixed to (`connCz`).
+ * `design`: 1 = UBL, 2 = UBL-2 where the article tells it: the compression resistance of that design
+ * (annex A) for the fields of its table, else the smaller value of both.
  */
-export function ublData(L: number, H: number, plus: boolean, length: number): DiagonalData {
+export function ublData(L: number, H: number, plus: boolean, length: number, design?: 1 | 2): DiagonalData {
   const t = plus ? UBL_PLUS : UBL_UH;
   // the next larger field (on the safe side for the resistance)
   const cand = t.filter((r) => r[0] >= L - 0.02 && r[1] >= H - 0.02);
   const r = cand.length ? nearestRow(cand, L, H) : nearestRow(t, L, H);
   const cd = (v: number) => v * 1e5 * length;
-  return { eaT: cd(r[2]), eaC: cd(r[4]), nT: (plus ? 12.3 : 9.64) * kN, nC: r[3] * kN, slack: 0.002 };
+  let nC = r[3];
+  if (design) {
+    const own = UBL_BY_TYPE[plus ? 'PLUS' : 'UH'][design];
+    const cm = (v: number) => Math.round(v * 100);
+    // the field of the table (100 and 104 cm are one row)
+    const v = own[`${cm(L)}/${cm(H)}`] ?? (Math.abs(L - 1) < 0.05 ? (own[`100/${cm(H)}`] ?? own[`104/${cm(H)}`]) : undefined);
+    if (v !== undefined) nC = Math.max(nC, v);
+  }
+  return { eaT: cd(r[2]), eaC: cd(r[4]), nT: (plus ? 12.3 : 9.64) * kN, nC: nC * kN, slack: 0.002 };
 }
 
 /** reduction factor χ for flexural buckling, EN 1993-1-1 (curve a: α = 0.21 … c: 0.49) */
@@ -850,14 +953,31 @@ export const JACK = (() => {
 })();
 
 /**
- * Checks of the spindles as in PERI ForceControl (whose results this analysis follows):
- * base jack UJB 38: cosine interaction of DIN 4420-1, table 7 (as a tube) with N_R = 126 kN,
- * M_R = 117 kNcm (the section of the spindle A = 4.36 cm², W_pl = 4.04 cm³ with f_y = 320 N/mm²;
- * the pair fitted to 48 utilisations of five ForceControl reports: 45 to ±0.005, all to ±0.01);
- * spindle of the spindle head SRU: compression N / N_c,Rd (EN 1993-1-1, 6.9) with N_c,Rd = 75.4 kN
- * (38 of 39 utilisations).
+ * Checks of the spindles as in PERI ForceControl (whose results this analysis follows), DIN 4420-1,
+ * table 7 as a tube with the resistances of its handbook (2.1.1; yield strength of EN 12811-1, table B.1):
+ * base jack UJB 38 (TR 38 × 6.1 from Ø48.3 × 5.0 S235, f_y = 320 N/mm²): N_pl,Rd = 126.3 kN,
+ * M_pl,Rd = 119.2 kNcm, V_pl,Rd = 46.4 kN, M_pl,t,Rd = 116.8 kNcm (48 utilisations of five ForceControl
+ * reports: all to ±0.01);
+ * spindle of the spindle head SRU (TR 38 × 6.1 from Ø48.3 × 6.3 S355, f_y = 450 N/mm²): 224.6 kN,
+ * 195.0 kNcm, 82.3 kN, 199.7 kNcm, and its compression N / N_c,Rd (EN 1993-1-1, 6.9) with
+ * N_c,Rd = 75.4 kN (39 of 39 utilisations of the reports).
  */
-export const JACK_CHECK = { foot: { NR: 126 * kN, MR: 117 * kNcm }, head: { NcRd: 75.4 * kN } };
+export const JACK_CHECK = {
+  foot: { NRd: 126.3 * kN, MRd: 119.2 * kNcm, VRd: 46.4 * kN, MtRd: 116.8 * kNcm },
+  head: { NcRd: 75.4 * kN, NRd: 224.6 * kN, MRd: 195.0 * kNcm, VRd: 82.3 * kN, MtRd: 199.7 * kNcm },
+};
+
+/**
+ * Hook of the scaffold anchor (wall tie) UWT, ForceControl handbook 5.8:
+ * √((√((2·N)² + (2.9·V_y)²) / M_pl,Rd + N / N_pl,Rd)² + (V_y / V_pl,y,Rd)²) ≤ 1 with the lever arms
+ * 2 and 2.9 cm, M_pl,Rd = 27.7 kNcm, N_pl,Rd = 82.1 kN, V_pl,y,Rd = 47.4 kN (N alone: 11.85 kN).
+ * N along the anchor, Vy across it at the hook (N).
+ */
+export function uwtHookUtilisation(N: number, Vy = 0): number {
+  const n = Math.abs(N) / kN;
+  const v = Math.abs(Vy) / kN;
+  return Math.hypot(Math.hypot(2 * n, 2.9 * v) / 27.7 + n / 82.1, v / 47.4);
+}
 
 /** uniformly distributed live load of the load classes 1…6 (EN 12811-1, table 3), N/m² */
 export const CLASS_Q = [0, 750, 1500, 2000, 3000, 4500, 6000];
@@ -871,7 +991,7 @@ export function deckLoadClass(name: string, span: number): number | undefined {
   const l = span - 0.03;
   if (/\bUAF-2\b/i.test(name)) return 3;
   if (/\bUAF\b/i.test(name)) return 6;
-  if (/\bUA[ACWL]\b|\bUA[ACWL][- ]|\bUAL-3\b/i.test(name)) return 3;
+  if (/\bUA[ACWLS]\b|\bUA[ACWLS][- ]|\bUAL-3\b|\bUAS-2\b/i.test(name)) return 3;
   if (/\bUDI\s*25(?!\d)/i.test(name)) return l <= 2.5 ? 6 : 5;
   if (/\bUDG-2\b/i.test(name)) return l <= 2.0 ? 6 : l <= 2.5 ? 5 : 4;
   if (/\bUDI\s*37|\bUDG\b/i.test(name)) return l <= 2.0 ? 6 : l <= 2.5 ? 5 : 4;

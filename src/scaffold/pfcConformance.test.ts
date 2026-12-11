@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLASS_Q, COUPLER, JACK_CHECK, JOINT, JOINT_TENSION, SCAFFOLD_TUBE, TUBES, TUBE_NET, couplerUtilisation, deckLoadClass, jointMomentRd, tubeUtilisation } from './upflex';
+import { CLASS_Q, COUPLER, JACK_CHECK, JOINT, JOINT_TENSION, SCAFFOLD_TUBE, TUBES, TUBE_NET, couplerUtilisation, deckLoadClass, jointMomentRd, tubeCheck } from './upflex';
 
 /**
  * Conformance with PERI ForceControl: the rows of the utilisation tables ("Auslastung", section 3.3)
@@ -11,14 +11,11 @@ type Row = [number, number, number, number, number, number, number];
 const kN = 1e3;
 const kNcm = 10;
 const M = (r: Row) => Math.hypot(r[4], r[5]) * kNcm;
-const V = (r: Row) => Math.hypot(r[1], r[2]) * kN;
 /** number of rows reproduced to ±tol */
 const hits = (rows: Row[], f: (r: Row) => number, tol: number) => rows.filter((r) => Math.abs(f(r) - r[6]) <= tol + 1e-9).length;
-const tube = (r: Row, NRd: number, MRd: number, VRd: number, Mb = M(r)) => {
-  const v = V(r) / VRd;
-  const rr = v > 1 / 3 ? Math.sqrt(1 - v * v) : 1;
-  return tubeUtilisation((r[0] * kN) / NRd / rr, Mb / MRd / rr);
-};
+/** the tube check of the ForceControl handbook 2.1: shear and torsion in v, the vectorial utilisation */
+const tube = (r: Row, R: { NRd: number; MRd: number; VRd: number; MtRd: number }, net?: { NRd: number; MRd: number }) =>
+  tubeCheck(R, { N: r[0] * kN, Vy: r[1] * kN, Vz: r[2] * kN, Mx: r[3] * kNcm, My: r[4] * kNcm, Mz: r[5] * kNcm }, net);
 
 const coupler: Row[] = [
   [-0.22, -1.89, -12.29, -2.09, 51.65, 0.53, 0.9],
@@ -444,9 +441,10 @@ describe('conformance with PERI ForceControl (utilisations of its reports)', () 
   });
 
   it('base jacks UJB: cosine interaction (DIN 4420-1, table 7)', () => {
-    const f = (r: Row) => tubeUtilisation((r[0] * kN) / JACK_CHECK.foot.NR, M(r) / JACK_CHECK.foot.MR);
+    const f = (r: Row) => tube(r, JACK_CHECK.foot);
     expect(hits(baseJack, f, 0.01)).toBe(baseJack.length);
-    expect(hits(baseJack, f, 0.005)).toBeGreaterThanOrEqual(45);
+    expect(hits(baseJack, f, 0.005)).toBeGreaterThanOrEqual(41);
+    expect(Math.max(...baseJack.map((r) => Math.abs(f(r) - r[6])))).toBeLessThan(0.006);
   });
 
   it('spindles of the heads: N / N_c,Rd (EN 1993-1-1, 6.9)', () => {
@@ -461,20 +459,18 @@ describe('conformance with PERI ForceControl (utilisations of its reports)', () 
   });
 
   it('scaffold tubes of S235 with torsion (DIN 4420-1, table 7)', () => {
-    const f = (r: Row) => tube(r, SCAFFOLD_TUBE.NRd, SCAFFOLD_TUBE.MRd, SCAFFOLD_TUBE.VRd, Math.hypot(M(r), SCAFFOLD_TUBE.kT * r[3] * kNcm));
-    expect(hits(tubeRows, f, 0.02)).toBe(tubeRows.length);
-    expect(hits(tubeRows, f, 0.01)).toBeGreaterThanOrEqual(45);
+    const f = (r: Row) => tube(r, SCAFFOLD_TUBE);
+    expect(hits(tubeRows, f, 0.01)).toBe(tubeRows.length);
   });
 
   it('standards: full section or the net section at a joint (DIN 4420-1, table 7)', () => {
     const either = (t: 't32' | 't36') => (r: Row) => {
-      const full = tube(r, TUBES[t].NRd, TUBES[t].MRd, TUBES[t].VRd);
-      const net = tube(r, TUBE_NET[t].NRd, TUBE_NET[t].MRd, TUBES[t].VRd);
+      const full = tube(r, TUBES[t]);
+      const net = tube(r, TUBES[t], TUBE_NET[t]);
       return Math.abs(full - r[6]) <= Math.abs(net - r[6]) ? full : net;
     };
     // UVR / UVH (Ø48.3 × 3.2) and base standards UVB (Ø48.3 × 3.6)
-    expect(hits(standard32, either('t32'), 0.01)).toBeGreaterThanOrEqual(standard32.length - 1);
-    expect(hits(standard32, either('t32'), 0.02)).toBe(standard32.length);
+    expect(hits(standard32, either('t32'), 0.01)).toBe(standard32.length);
     expect(hits(standard36, either('t36'), 0.01)).toBe(standard36.length);
   });
 });

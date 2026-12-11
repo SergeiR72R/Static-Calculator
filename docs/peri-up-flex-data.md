@@ -503,3 +503,39 @@ before → after, FC in brackets; dh in mm):
 
 18_011: the platform at +4.38 m now in the frame; 18_012: the SRU beams continuous at the UK 70
 splices (stiffer in x). 18_013 and 18_007 practically unchanged (nothing was lost there).
+
+## Abgleich mit dem Technischen Handbuch PERI ForceControl (Ausgabe 11/2026)
+
+Seit Р-073 folgen die Nachweise der Rohre, Spindeln und Riegel dem Handbuch:
+
+- Rohre (2.1, DIN 4420-1 Tab. 7): v = √((V_y/V_pl)² + (V_z/V_pl)² + (M_t/M_pl,t)²), 0 ≤ v ≤ 0,9;
+  m ≤ √(1−v²)·cos(π/2·n/√(1−v²)); Ausnutzung vektoriell im Raum (n, m, v).
+
+| Rohr | N_pl,Rd [kN] | M_pl,Rd [kNcm] | V_pl,Rd [kN] | M_pl,t,Rd [kNcm] |
+|---|---|---|---|---|
+| Ø48,3×3,6 S355 | 163,2 | 212,3 | 60,0 | 210,5 |
+| Ø48,3×3,2 (f_y 320) | 131,9 | 174,5 | 48,5 | 171,7 |
+| Ø48,3×2,7 (f_y 320) | 112,5 | 151,9 | 41,4 | 148,1 |
+| Gerüstrohr Ø48,3×3,2 S235 | 96,9 | 128,1 | 35,6 | 126,1 |
+| Spindel UJB | 126,3 | 119,2 | 46,4 | 116,8 |
+| Spindel Kopf SRU / TR (f_y 450) | 224,6 | 195,0 | 82,3 | 199,7 |
+
+- Riegel im Feld (2.4–2.11): EN 1993-1-1 Gl. 6.25, 6.31, 6.41.
+
+| Profil | N_Rd [kN] | M_pl,y [kNcm] | M_pl,z | V_y [kN] | V_z | M_t [kNcm] |
+|---|---|---|---|---|---|---|
+| 60×30×2 S235 (UH) | 71,3 | 133,9 | 83,0 | 13,7 | 27,4 | 79,8 |
+| 60×30×2 S355 (UH Plus / UH-2) | 107,7 | 202,3 | 125,4 | 20,7 | 41,5 | 120,5 |
+| 60×30×3 S355 | 155,2 | 275,7 | 173,9 | 29,9 | 59,7 | 170,4 |
+| 60×30×2,4 S460 | 164,8 | 302,9 | 189,0 | 31,7 | 63,4 | 183,1 |
+
+  Untergurt UHV 20×40×3 S355: N_t,Rd = 97,1 kN; UHV-2 20×40×2,5: 83,6 kN.
+- Riegel unter Druck (3.1): Biegeknicken aus der Ebene, Gl. 6.46, Knicklinie c, L_cr = Systemlänge;
+  entfällt, wenn Beläge oder Querriegel halten. Kontrollwerte N_b,Rd: UH 100 44,4 kN, UH 300 8,9;
+  UH Plus 150 30,9, 300 9,2; UH Plus 100 (3,0 mm) 75,1; UH-2 100 69,5.
+- Riegeldiagonalen UBL / UBL-2: Drucktragfähigkeit je Ausführung (Tab. A.3–A.6).
+- Kupplungen (5.5): zusätzlich M / M_B,Rd einzeln.
+- Gerüsthalter UWT (5.8), Haken: √((√((2N)² + (2,9·V_y)²)/27,7 + N/82,1)² + (V_y/47,4)²) ≤ 1
+  (kN, kNcm); nur N: 11,85 kN.
+- Nicht übernommen (offen, siehe decisions.md О-11, О-12): Windregel sin²α, Ständerstoß mit Lose φ0,
+  Gurte der UHV als Einzelstäbe.

@@ -4,7 +4,7 @@ import { analyzeScaffold } from './structure';
 import { buildScaffoldModel } from './model';
 import { DEFAULT_ANALYSIS, GAMMA_F, analyzeScaffoldModel, buildCombos, buildLoadCases, mergeResults, prepareAnalysis, weakDofs } from './analysis';
 import type { UserLoad } from './userLoads';
-import { COUPLER_SLIP_K, E_STEEL, JOINT, JOINT_TENSION, TUBES, connCz, connInteraction, connKy, connResistance, oppositeOmega, rosetteBase, rosetteTension, tubeUtilisation, ubkData, ubhData, ublData } from './upflex';
+import { COUPLER, COUPLER_SLIP_K, E_STEEL, JACK_CHECK, JOINT, JOINT_TENSION, LEDGERS, SCAFFOLD_TUBE, TUBES, connCz, connInteraction, connKy, connResistance, couplerUtilisation, deckLoadClass, ledgerBuckling, ledgerSpanCheck, oppositeOmega, rosetteBase, rosetteTension, tubeCheck, tubeUtilisation, ubkData, ubhData, ublData, uwtHookUtilisation } from './upflex';
 import { periDxf, towerParts, type TestPart } from './testDxf';
 
 const tower = (edit?: (p: TestPart[]) => void) => {
@@ -83,6 +83,129 @@ describe('PERI UP Flex approval data', () => {
     expect(ubkData(2, 2, false, { ubk2: false })).toMatchObject({ eaT: 4660e3, nT: 13200, eaC: 2600e3, nC: 8910 });
     expect(ubkData(1.5, 1, true, { ubk2: false })).toMatchObject({ eaT: 2960e3, nT: 13200, eaC: 1590e3, nC: 9750, slack: 0.012 });
     expect(ubkData(1, 1, true, { ubk2: true })).toMatchObject({ eaT: 2050e3, nT: 10400, eaC: 730e3, nC: 9360 });
+  });
+});
+
+describe('PERI ForceControl handbook (11/2026): cross-sections, ledgers, hook of the wall tie', () => {
+  it('tubes (2.1): shear and torsion in v from zero, the vectorial utilisation along the ray through (n, m, v)', () => {
+    // v alone: up to the limit 0.9
+    expect(tubeUtilisation(0, 0, 0.45)).toBeCloseTo(0.5, 6);
+    expect(tubeUtilisation(0, 0, 0.95)).toBeCloseTo(0.95 / 0.9, 6);
+    // n and v: on the surface n = √(1 − v²)
+    expect(tubeUtilisation(0.6, 0, 0.8)).toBeCloseTo(1, 4);
+    expect(tubeUtilisation(0.5, 0, 0.5)).toBeCloseTo(Math.SQRT1_2, 6);
+    // m and v: on the surface m = √(1 − v²)
+    expect(tubeUtilisation(0, 0.8, 0.6)).toBeCloseTo(1, 4);
+    // shear lowers the resistance from v = 0 on (no threshold)
+    expect(tubeUtilisation(0.3, 0.3, 0.3)).toBeGreaterThan(tubeUtilisation(0.3, 0.3));
+    // resistances of the handbook; torsion goes into v
+    expect([TUBES.t32.NRd, TUBES.t32.MRd, TUBES.t32.VRd, TUBES.t32.MtRd]).toEqual([131900, 1745, 48500, 1717]);
+    expect([TUBES.t36.NRd, TUBES.t36.MRd, TUBES.t36.VRd, TUBES.t36.MtRd]).toEqual([163200, 2123, 60000, 2105]);
+    expect([SCAFFOLD_TUBE.NRd, SCAFFOLD_TUBE.MRd, SCAFFOLD_TUBE.VRd, SCAFFOLD_TUBE.MtRd]).toEqual([96900, 1281, 35600, 1261]);
+    expect([JACK_CHECK.foot.NRd, JACK_CHECK.foot.MRd, JACK_CHECK.foot.VRd, JACK_CHECK.foot.MtRd]).toEqual([126300, 1192, 46400, 1168]);
+    expect([JACK_CHECK.head.NRd, JACK_CHECK.head.MRd, JACK_CHECK.head.VRd, JACK_CHECK.head.MtRd]).toEqual([224600, 1950, 82300, 1997]);
+    const f = { N: -30000, My: 400, Mz: 300, Vy: 5000, Vz: 3000, Mx: 0 };
+    expect(tubeCheck(SCAFFOLD_TUBE, { ...f, Mx: 250 })).toBeGreaterThan(tubeCheck(SCAFFOLD_TUBE, f));
+    expect(tubeCheck(SCAFFOLD_TUBE, f)).toBeCloseTo(tubeUtilisation(30000 / 96900, 500 / 1281, Math.hypot(5000, 3000) / 35600), 9);
+  });
+
+  it('ledgers in the span (2.4–2.11): EN 1993-1-1 with the resistances of the handbook', () => {
+    expect(LEDGERS.r20.span).toMatchObject({ N: 107700, My: 2023, Mz: 1254, Vy: 20700, Vz: 41500, Mt: 1205 });
+    expect(LEDGERS.r20u.span).toMatchObject({ N: 71300, My: 1339, Mz: 830 });
+    expect(LEDGERS.r30.span).toMatchObject({ N: 155200, My: 2757, Mz: 1739 });
+    expect(LEDGERS.r24.span).toMatchObject({ N: 164800, My: 3029, Mz: 1890 });
+    // bending alone, then with half of the axial resistance: M_N = (1 − n)/(1 − 0.5·a_w)·M (Eq. 6.31)
+    expect(ledgerSpanCheck(LEDGERS.r20, { N: 0, My: 1011.5 })).toEqual({ eta: 0.5, eq: '6.31' });
+    expect(ledgerSpanCheck(LEDGERS.r20, { N: -53850, My: 1011.5 }).eta).toBeCloseTo(0.5 / (0.5 / 0.75), 6);
+    // a small axial force does not lower the bending resistance
+    expect(ledgerSpanCheck(LEDGERS.r20, { N: -5000, My: 1011.5 }).eta).toBeCloseTo(0.5, 6);
+    // biaxial bending (Eq. 6.41); shear above half of its resistance lowers the bending resistance
+    const bi = ledgerSpanCheck(LEDGERS.r20, { N: 0, My: 1011.5, Mz: 627 });
+    expect(bi.eq).toBe('6.41');
+    expect(bi.eta).toBeGreaterThan(0.5);
+    expect(bi.eta).toBeLessThan(1);
+    expect(ledgerSpanCheck(LEDGERS.r20, { N: 0, My: 1011.5, Vz: 35000 }).eta).toBeGreaterThan(0.5);
+    expect(ledgerSpanCheck(LEDGERS.r20, { N: 0, My: 1011.5, Vz: 20000 }).eta).toBeCloseTo(0.5, 6);
+    // lattice ledgers UHV / UHV-2: chord forces, linear (bottom chords 97.1 and 83.6 kN at 11 cm)
+    expect(LEDGERS.uhv.span!.My).toBeCloseTo(97100 * 0.11, 6);
+    expect(LEDGERS.uhv2.span!.My).toBeCloseTo(83600 * 0.11, 6);
+    expect(ledgerSpanCheck(LEDGERS.uhv, { N: 0, My: 97100 * 0.055 })).toEqual({ eta: 0.5, eq: '6.2' });
+  });
+
+  it('ledgers in compression (3.1): buckling out of the plane as in the tables of the handbook', () => {
+    const NbRd = (k: keyof typeof LEDGERS, L: number) => ledgerBuckling(LEDGERS[k], L)!.NbRd / 1e3;
+    expect(NbRd('r20u', 1)).toBeCloseTo(44.4, 1); // UH 100
+    expect(NbRd('r20u', 3)).toBeCloseTo(8.9, 1); // UH 300
+    expect(NbRd('r20', 1.5)).toBeCloseTo(30.9, 1); // UH Plus 150
+    expect(NbRd('r20', 3)).toBeCloseTo(9.2, 1); // UH Plus 300
+    expect(NbRd('r30', 1)).toBeCloseTo(75.1, 1); // UH Plus 100 (3.0 mm)
+    expect(NbRd('r24', 1)).toBeCloseTo(69.5, 0); // UH-2 100
+    // lattice ledgers: their chords are checked as members of the truss
+    expect(ledgerBuckling(LEDGERS.uhv, 2)).toBeUndefined();
+  });
+
+  it('a ledger pushed along its axis buckles sideways unless decks hold it', () => {
+    const run = (decks: boolean) => {
+      const st = tower((p) => {
+        braced(p);
+        if (!decks) for (let i = p.length - 1; i >= 0; i--) if (p[i].art === 'UDG' && p[i].t[2] < 3) p.splice(i, 1);
+      });
+      const led = st.parts.find((w) => w.cls.kind === 'ledger' && Math.abs(w.min[2] - 2.16) < 0.05 && w.max[0] - w.min[0] > 1 && w.min[0] < 1 && w.min[1] < 1)!;
+      const H: UserLoad = { id: 'H', name: 'push', case: 'Q', kind: 'point', value: 14000, at: 0.5, parts: [led.part.id], dir: 'x' };
+      const res = analyzeScaffoldModel(buildScaffoldModel(st, [H]), { ...DEFAULT_ANALYSIS, outdoor: false });
+      return res.checks.find((c) => c.check === 'ledger' && c.part === led.part.id)!;
+    };
+    const free = run(false);
+    // UH Plus 200: L_cr = 2.00 m (system length), N_b,Rd = 19.1 kN
+    expect(free.detail).toContain('Eq. 6.46');
+    expect(free.detail).toContain('L_cr = 2.00 m');
+    expect(free.eta).toBeCloseTo(-free.N! / ledgerBuckling(LEDGERS.r20, 2)!.NbRd, 3);
+    expect(free.eta).toBeGreaterThan(1);
+    expect(run(true).detail ?? '').not.toContain('6.46');
+  });
+
+  it('ledger diagonals UBL and UBL-2: each design with its own compression resistance (tables A.3–A.6)', () => {
+    // without the design: the smaller of both (tables 16, 17 of the approval)
+    expect(ublData(1, 1, true, Math.SQRT2).nC).toBe(11400);
+    expect(ublData(1, 1, true, Math.SQRT2, 1).nC).toBe(11400);
+    expect(ublData(1, 1, true, Math.SQRT2, 2).nC).toBe(12300);
+    expect(ublData(3, 2, false, 3.6, 1).nC).toBe(6140);
+    expect(ublData(3, 2, false, 3.6, 2).nC).toBe(5490);
+    // tension and the springs do not depend on the design
+    expect(ublData(1, 1, true, Math.SQRT2, 2)).toMatchObject({ nT: 12300, eaT: ublData(1, 1, true, Math.SQRT2).eaT, slack: 0.002 });
+  });
+
+  it('couplers (5.5): the bending moment alone against M_B,Rd; decks UAS; hook of the wall tie UWT (5.8)', () => {
+    expect(couplerUtilisation(1000, 0, 0, 500)).toEqual({ eta: 500 / COUPLER.MBRd, eq: 'C.1' });
+    expect(couplerUtilisation(0, 13636, 0, 100).eta).toBeCloseTo(1, 3);
+    expect(deckLoadClass('Stahlbelag UAS 25x300', 3)).toBe(3);
+    expect(deckLoadClass('UAS-2 25x200', 2)).toBe(3);
+    // the hook carries 11.85 kN along the anchor; shear across lowers it
+    expect(uwtHookUtilisation(11850)).toBeCloseTo(1, 3);
+    expect(uwtHookUtilisation(-11850)).toBeCloseTo(1, 3);
+    expect(uwtHookUtilisation(5925)).toBeCloseTo(0.5, 3);
+    expect(uwtHookUtilisation(5000, 5000)).toBeGreaterThan(uwtHookUtilisation(5000));
+  });
+
+  it('a wall tie UWT is recognised by its name: its hook governs before the coupler', () => {
+    const at = (art: 'TUBE' | 'UWT') => {
+      const st = tower((p) => {
+        p.push({ art, rot: 'nx', t: [-0.06, 0, 4.2] });
+        p.push({ art: 'RA', rot: 'x', t: [-0.06, 0, 4.2] });
+        p.push({ art: 'UEC', rot: 'x', t: [-1.06, 0, 4.2] });
+      });
+      const m = buildScaffoldModel(st);
+      const res = analyzeScaffoldModel(m, { ...DEFAULT_ANALYSIS, outdoor: true, qMax: 1500 });
+      return { m, check: res.checks.find((c) => c.check === 'anchor')! };
+    };
+    const tie = at('UWT');
+    const tube = at('TUBE');
+    expect(tie.m.anchors[0].uwt).toBe(true);
+    expect(tube.m.anchors[0].uwt).toBeUndefined();
+    expect(tie.check.detail).toContain('UWT');
+    expect(tie.check.eta).toBeCloseTo(uwtHookUtilisation(tie.check.N!), 6);
+    expect(tube.check.detail).toContain('EN 12811-1');
+    expect(tie.check.eta).toBeGreaterThan(tube.check.eta);
   });
 });
 

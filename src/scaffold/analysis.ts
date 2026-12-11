@@ -7,7 +7,7 @@
 import { Frame3, FrameError3, emptyLoads3, localAxes, sectionForces, type Loads3, type MemberResult, type MemberState, type V3 } from '../core/frame3d';
 import { standardBuckling } from '../core/latticePeri';
 import type { ScaffoldModel } from './model';
-import { CALIB, CLASS_Q, COUPLER_RD, E_STEEL, JACK_CHECK, JOINT, JOINT_TENSION, LEDGERS, SCAFFOLD_TUBE, TUBES, TUBE_NET, couplerUtilisation, jointMomentRd, bracketZul, jointK, ledgerZulQ, connCz, connInteraction, connKx, connKy, connKz, connResistance, oppositeOmega, rosetteBase, rosetteTension, tubeUtilisation, type ConnForces, type Variant } from './upflex';
+import { CALIB, CLASS_Q, COUPLER_RD, E_STEEL, JACK_CHECK, JOINT, JOINT_TENSION, LEDGERS, SCAFFOLD_TUBE, TUBES, TUBE_NET, couplerUtilisation, ledgerBuckling, ledgerSpanCheck, tubeCheck, uwtHookUtilisation, jointMomentRd, bracketZul, jointK, ledgerZulQ, connCz, connInteraction, connKx, connKy, connKz, connResistance, oppositeOmega, rosetteBase, rosetteTension, type ConnForces, type Variant } from './upflex';
 
 const G = 9.81;
 
@@ -1105,6 +1105,37 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
     if (c[0]) (connAt.get(m.i) ?? connAt.set(m.i, []).get(m.i)!).push({ k, e: 0 });
     if (c[1]) (connAt.get(m.j) ?? connAt.set(m.j, []).get(m.j)!).push({ k, e: 1 });
   });
+  // ledgers in compression may buckle sideways (EN 1993-1-1, Eq. 6.46) unless decks hold them: per
+  // ledger its pieces between the nodes held by the standards or by a ledger across it; L_cr is the
+  // system length (the wedge heads end 25 mm before the axes of the standards)
+  const ledgerRuns: { part: string; members: number[]; L: number }[] = [];
+  {
+    const decked = new Set(model.decks.filter((d) => d.carrier !== undefined).map((d) => d.carrier!));
+    const partsAt = new Map<number, Set<string>>();
+    const stdNodes = new Set<number>();
+    const free: number[] = [];
+    frame.members.forEach((fm, k) => {
+      const m = members[k];
+      if (m.kind === 'standard') for (const n of [fm.i, fm.j]) stdNodes.add(n);
+      if (m.kind !== 'ledger' || m.floating) return;
+      for (const n of [fm.i, fm.j]) (partsAt.get(n) ?? partsAt.set(n, new Set()).get(n)!).add(m.part);
+      if (m.ledger && !(m.carrier !== undefined && decked.has(m.carrier))) free.push(k);
+    });
+    const run = new Map<number, number>();
+    const root = (k: number): number => (run.get(k) === k ? k : root(run.get(k)!));
+    for (const k of free) run.set(k, k);
+    for (const a of free)
+      for (const b of free) {
+        if (b <= a || members[a].part !== members[b].part) continue;
+        const [fa, fb] = [frame.members[a], frame.members[b]];
+        const n = fa.i === fb.i || fa.i === fb.j ? fa.i : fa.j === fb.i || fa.j === fb.j ? fa.j : -1;
+        // one ledger going on through a node nothing else holds
+        if (n >= 0 && partsAt.get(n)!.size === 1 && !stdNodes.has(n)) run.set(root(b), root(a));
+      }
+    const by = new Map<number, number[]>();
+    for (const k of free) (by.get(root(k)) ?? by.set(root(k), []).get(root(k))!).push(k);
+    for (const ks of by.values()) ledgerRuns.push({ part: members[ks[0]].part, members: ks, L: ks.reduce((s0, k) => s0 + model.lengths[k] + 0.025 * (members[k].conn ?? []).filter(Boolean).length, 0) });
+  }
   // beams: vertical component of the local axes of their members
   const beamRes: BeamResult[] = [];
   const beamOf: { car: number; res: BeamResult }[] = [];
@@ -1228,24 +1259,15 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
       const sf = sectionForces(mr, x);
       const M = Math.hypot(sf.My, sf.Mz);
       const V = Math.hypot(sf.Vy, sf.Vz);
-      // shear (Gl. 4): up to V_Rd / 3 no influence; up to 0.9 V_Rd the interaction of DIN 4420-1, table 7,
-      // column 4 (the curve reduced by √(1 − v²)); above 0.9 not allowed
-      const v = V / T.VRd;
-      const rr = v > 1 / 3 ? Math.sqrt(Math.max(1 - v * v, 1e-9)) : 1;
-      const eta = v > 0.9 ? Math.max(1.01, v / 0.9) : tubeUtilisation(sf.N / T.NRd / rr, M / T.MRd / rr);
-      return { eta, N: sf.N, M, V };
+      // DIN 4420-1, table 7 as PERI ForceControl (handbook 2.1): the shear and the torsion reduce the
+      // interaction of N and M by √(1 − v²), v ≤ 0.9; vectorial utilisation of (n, m, v)
+      return { eta: tubeCheck(T, sf), N: sf.N, M, V };
     };
 
-    // utilisation of a scaffold tube (S235) with the torsion: √(M² + (kT·M_t)²) against M_Rd
+    // utilisation of a scaffold tube (S235), the same check with its resistances
     const scaffoldTubeEta = (mr: NonNullable<(typeof r.members)[number]>, x: number) => {
-      const T = SCAFFOLD_TUBE;
       const sf = sectionForces(mr, x);
-      const M = Math.hypot(sf.My, sf.Mz, T.kT * sf.Mx);
-      const V = Math.hypot(sf.Vy, sf.Vz);
-      const v = V / T.VRd;
-      const rr = v > 1 / 3 ? Math.sqrt(Math.max(1 - v * v, 1e-9)) : 1;
-      const eta = v > 0.9 ? Math.max(1.01, v / 0.9) : tubeUtilisation(sf.N / T.NRd / rr, M / T.MRd / rr);
-      return { eta, N: sf.N, M, V };
+      return { eta: tubeCheck(SCAFFOLD_TUBE, sf), N: sf.N, M: Math.hypot(sf.My, sf.Mz), V: Math.hypot(sf.Vy, sf.Vz) };
     };
 
     frame.members.forEach((_, k) => {
@@ -1297,11 +1319,7 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
                   : 'Gl. 25';
             put({ part: m.part, check: 'joint', eta, combo: cb.name, N: sf.N, M, at: frame.nodes[nj], detail });
             // the tube above the joint with its bolt holes (net section, as PERI ForceControl)
-            const net = TUBE_NET[m.tube!];
-            const Vj = Math.hypot(sf.Vy, sf.Vz);
-            const vj = Vj / T.VRd;
-            const rj = vj > 1 / 3 ? Math.sqrt(Math.max(1 - vj * vj, 1e-9)) : 1;
-            put({ part: m.part, check: 'tube', eta: tubeUtilisation(sf.N / net.NRd / rj, M / net.MRd / rj), combo: cb.name, N: sf.N, M, V: Vj, detail: 'Nettoquerschnitt am Stoß (2 × Ø11)' });
+            put({ part: m.part, check: 'tube', eta: tubeCheck(T, sf, TUBE_NET[m.tube!]), combo: cb.name, N: sf.N, M, V: Math.hypot(sf.Vy, sf.Vz), detail: 'Nettoquerschnitt am Stoß (2 × Ø11)' });
             putPoint({ check: 'joint', part: m.part, node: nj, at: frame.nodes[nj], eta, combo: cb.name });
           }
         }
@@ -1320,8 +1338,8 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
           }
           // an inner node of the ledger (e.g. a UHA hanging on it): cross-section of the span
           if (!v && m.conn) {
-            const sp = sec.span ?? sec.w;
-            put({ part: m.part, check: 'ledger', eta: Math.abs(sf.My) / sp.My + Math.abs(sf.N) / sp.N, combo: cb.name, N: sf.N, M: sf.My, V: sf.Vz });
+            const sc = ledgerSpanCheck(sec, sf);
+            put({ part: m.part, check: 'ledger', eta: sc.eta, combo: cb.name, N: sf.N, M: sf.My, V: sf.Vz, detail: `EN 1993-1-1, Eq. ${sc.eq}` });
             continue;
           }
           // ledger cross-section 50 mm from the axis of the standard (Gl. 11 / 12)
@@ -1332,9 +1350,10 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
           const u = Math.max(nS + 0.9 * my, 0.89 * nS + 0.8 * my + 0.33 * vS, 0.88 * my + 0.37 * vS, my, vS);
           put({ part: m.part, check: 'ledger', eta: u, combo: cb.name, N: sf.N, M: sf.My, V: sf.Vz });
         }
+        // in the span: the cross-section as PERI ForceControl checks it (EN 1993-1-1)
         const mid = sectionForces(mr, mr.L / 2);
-        const sp = sec.span ?? sec.w;
-        put({ part: m.part, check: 'ledger', eta: Math.abs(mid.My) / sp.My + Math.abs(mid.N) / sp.N, combo: cb.name, N: mid.N, M: mid.My, V: mid.Vz });
+        const sc = ledgerSpanCheck(sec, mid);
+        put({ part: m.part, check: 'ledger', eta: sc.eta, combo: cb.name, N: mid.N, M: mid.My, V: mid.Vz, detail: `EN 1993-1-1, Eq. ${sc.eq}` });
         // a ledger from standard to standard under a line load: permissible load of the PERI
         // Tabellenbuch (single-span beam; governs for the long ledgers)
         if (m.conn?.[0] && m.conn?.[1]) {
@@ -1350,10 +1369,12 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
         for (const x of [0, mr.L]) {
           const sf = sectionForces(mr, x);
           const M = Math.hypot(sf.My, sf.Mz);
-          // as PERI ForceControl: base jacks with the cosine interaction of N / N_R and M / M_R
-          // (DIN 4420-1, table 7), head jacks under beams N / N_c,Rd
-          const eta = m.jack === 'head' && !m.link ? Math.max(-sf.N, 0) / JACK_CHECK.head.NcRd : tubeUtilisation(sf.N / JACK_CHECK.foot.NR, M / JACK_CHECK.foot.MR);
-          put({ part: m.part, check: 'jack', eta, combo: cb.name, N: sf.N, M, V: Math.hypot(sf.Vy, sf.Vz), detail: m.jack === 'head' && !m.link ? 'EN 1993-1-1, 6.9' : 'DIN 4420-1, Tab. 7' });
+          // as PERI ForceControl: the spindle as a tube (DIN 4420-1, table 7) with its resistances;
+          // head jacks under beams also N / N_c,Rd
+          const head = m.jack === 'head' && !m.link;
+          const tube = tubeCheck(head ? JACK_CHECK.head : JACK_CHECK.foot, sf);
+          const comp = head ? Math.max(-sf.N, 0) / JACK_CHECK.head.NcRd : 0;
+          put({ part: m.part, check: 'jack', eta: Math.max(tube, comp), combo: cb.name, N: sf.N, M, V: Math.hypot(sf.Vy, sf.Vz), detail: comp >= tube && head ? 'EN 1993-1-1, 6.9' : 'DIN 4420-1, Tab. 7' });
         }
         if (m.link && mr.N > 100) put({ part: m.part, check: 'uplift', eta: 1.01, combo: cb.name, N: mr.N });
       } else if (m.diag) {
@@ -1371,6 +1392,17 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
         }
       }
     });
+
+    // ledgers in compression that nothing holds sideways: flexural buckling about the weak axis
+    for (const run of ledgerRuns) {
+      let N = 0;
+      for (const k of run.members) {
+        const mr = r.members[k];
+        if (mr) N = Math.min(N, sectionForces(mr, 0).N, sectionForces(mr, mr.L).N);
+      }
+      const b = N < -1 ? ledgerBuckling(LEDGERS[members[run.members[0]].ledger!], run.L) : undefined;
+      if (b) put({ part: run.part, check: 'ledger', eta: -N / b.NbRd, combo: cb.name, N, detail: `EN 1993-1-1, Eq. 6.46: L_cr = ${run.L.toFixed(2)} m, χ = ${b.chi.toFixed(2)}, N_b,Rd = ${(b.NbRd / 1e3).toFixed(1)} kN` });
+    }
 
     // decks: the load class of the analysis against the class allowed for the span (table 29)
     if (opt.p > 0) for (const d of model.deckClasses) put({ part: d.part, check: 'deck', eta: opt.p / CLASS_Q[d.cls], combo: cb.name, detail: `Tab. 29: LK ≤ ${d.cls} (${(CLASS_Q[d.cls] / 1e3).toFixed(2)} kN/m²)` });
@@ -1392,14 +1424,16 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
         return Math.hypot(sf.Vy, sf.Vz);
       });
       const Fmax = Math.max(...F);
-      const eta = worst.eta;
+      // a scaffold anchor UWT: its hook at the building (ForceControl handbook 5.8)
+      const hook = an.uwt ? uwtHookUtilisation(N) : 0;
+      const eta = Math.max(worst.eta, hook);
       put({
         part: an.part,
         check: 'anchor',
         eta,
         combo: cb.name,
         N,
-        detail: `EN 12811-1, ${worst.eq === '10' ? 'Eq. 10' : 'C.1'}${F.length > 1 ? `; ${F.length} Kupplungen: ${F.map((f) => (f / 1e3).toFixed(2)).join(' / ')} kN` : ''}`,
+        detail: hook > worst.eta ? `Haken UWT: N = ${(N / 1e3).toFixed(2)} kN (zul. 11.85 kN)` : `EN 12811-1, ${worst.eq === '10' ? 'Eq. 10' : 'C.1'}${F.length > 1 ? `; ${F.length} Kupplungen: ${F.map((f) => (f / 1e3).toFixed(2)).join(' / ')} kN` : ''}`,
       });
       const o = anchorRes.get(an.part);
       if (!o) anchorRes.set(an.part, { part: an.part, Nmax: N, Nmin: N, eta, combo: cb.name, couplers: F.length, Fc: Fmax });

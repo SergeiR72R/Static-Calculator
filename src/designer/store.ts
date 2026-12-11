@@ -146,10 +146,14 @@ function loadFamilies(): string[] {
     }
     const f = JSON.parse(storage.get(FAM_KEY) ?? 'null') as string[] | null;
     if (Array.isArray(f)) {
-      // series added to the catalogue later: shown once (the clamp rosettes UEV, the base standards UVB 25 / 50, ULS Flex)
-      const added = ['UEV', 'UVB 25/50', 'ULS Flex'].filter((x) => !f.includes(x) && !storage.get(`${FAM_KEY}.${x}`));
-      for (const x of added) storage.set(`${FAM_KEY}.${x}`, '1');
-      return [...f, ...added].filter((x) => FAMILIES.some((y) => y.id === x));
+      // series added to the catalogue later: shown once (the clamp rosettes UEV, the base standards UVB 25 / 50,
+      // ULS Flex) and saved with the choice — unticked later they stay hidden. (The marker `.added`: before,
+      // only the marker was saved and the series was gone again on the next start; it comes back once.)
+      const added = ['UEV', 'UVB 25/50', 'ULS Flex'].filter((x) => !f.includes(x) && !storage.get(`${FAM_KEY}.${x}.added`));
+      for (const x of added) storage.set(`${FAM_KEY}.${x}.added`, '1');
+      const out = [...f, ...added].filter((x) => FAMILIES.some((y) => y.id === x));
+      if (added.length) storage.set(FAM_KEY, JSON.stringify(out));
+      return out;
     }
   } catch {
     /* ignore */

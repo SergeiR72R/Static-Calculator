@@ -548,3 +548,33 @@ test('designer: the analysis shows where ballast holds the section and puts it o
   await page.getByTestId('designer-method-simple').click();
   await expect(page.getByTestId('simple-result')).not.toHaveAttribute('data-stability', 'fails');
 });
+
+test('designer: a series added to the catalogue later stays in it after a restart (ULS Flex)', async ({ page }) => {
+  // as saved by the version before: the choice without ULS Flex, its marker "shown once" already set
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    localStorage.setItem('balken.designer.families.gen2', '1');
+    localStorage.setItem('balken.designer.families', JSON.stringify(['UVR-2', 'UVH-2', 'UVB 25/50', 'UJB', 'UH-2', 'UHV-2', 'UCM', 'UBK-2', 'UBL-2', 'tube', 'spigot', 'UEV']));
+    localStorage.setItem('balken.designer.families.ULS Flex', '1');
+  });
+  await page.goto('/');
+  await page.getByTestId('mode-designer').click();
+  const flex = page.getByTestId('designer-cat-124795');
+  await page.getByTestId('designer-search').fill('Flex');
+  await expect(flex).toBeVisible();
+  // after a restart it is still there
+  await page.reload();
+  await page.getByTestId('mode-designer').click();
+  await page.getByTestId('designer-search').fill('Flex');
+  await expect(flex).toBeVisible();
+  // unticked by the user it stays hidden
+  await page.getByTestId('designer-families-toggle').click();
+  await page.getByTestId('designer-family-ULS Flex').uncheck();
+  await expect(flex).toHaveCount(0);
+  await page.reload();
+  await page.getByTestId('mode-designer').click();
+  await page.getByTestId('designer-search').fill('Flex');
+  await expect(flex).toHaveCount(0);
+});
+

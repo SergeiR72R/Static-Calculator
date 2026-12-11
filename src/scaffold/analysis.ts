@@ -7,7 +7,7 @@
 import { Frame3, FrameError3, emptyLoads3, localAxes, sectionForces, type Loads3, type MemberResult, type MemberState, type V3 } from '../core/frame3d';
 import { standardBuckling } from '../core/latticePeri';
 import type { ScaffoldModel } from './model';
-import { CALIB, CLASS_Q, COUPLER_RD, E_STEEL, JACK_CHECK, JOINT, JOINT_TENSION, LEDGERS, SCAFFOLD_TUBE, TUBES, TUBE_NET, couplerUtilisation, ledgerBuckling, ledgerSpanCheck, tubeCheck, uwtHookUtilisation, jointMomentRd, bracketZul, jointK, ledgerZulQ, connCz, connInteraction, connKx, connKy, connKz, connResistance, oppositeOmega, rosetteBase, rosetteTension, type ConnForces, type Variant } from './upflex';
+import { CALIB, CLASS_Q, COUPLER_RD, E_STEEL, JACK_CHECK, JOINT, JOINT_TENSION, LEDGERS, SCAFFOLD_TUBE, TUBES, TUBE_NET, couplerUtilisation, jointMoment, uhvTopBuckling, SPIGOT_FH_RD, UHV_TOP, ledgerBuckling, ledgerSpanCheck, tubeCheck, uwtHookUtilisation, jointMomentRd, bracketZul, jointK, ledgerZulQ, connCz, connInteraction, connKx, connKy, connKz, connResistance, oppositeOmega, rosetteBase, rosetteTension, type ConnForces, type Variant } from './upflex';
 
 const G = 9.81;
 
@@ -687,6 +687,11 @@ export const LIFT_TOL = 100;
 const BASE_FLIPS = 6;
 /** axial spring of an open standard joint, N/m */
 const JOINT_OPEN = 1e3;
+/** hybrid model of the standard joints: stiffness taken as rigid (× the spring C_SB) and the least one */
+const JOINT_RIGID = 100;
+const JOINT_FREE = 1e-3;
+/** free rotation of a joint whose pair of standards is not known (the largest of table 34) */
+const JOINT_PLAY = 0.026;
 
 /**
  * A scaffold does not move by a metre (or turn by a radian): degrees of freedom moving that far in the
@@ -722,6 +727,17 @@ function solveCombo(fr: Frame3, model: ScaffoldModel, loads0: Loads3, secondOrde
   const jflips = new Uint8Array(nM);
   /** secant axial stiffness of an opened joint with play: opened by the play under any tension */
   const jk = new Float64Array(nM);
+  /**
+   * standard joints by the hybrid model: 0 rigid, 1 turning freely under the moment of the contact
+   * M_KS(N) (up to φ0), 2 on the spring of the spigot; direction of the rotation (local y, z) and the
+   * M_KS the step was solved with
+   */
+  const hybrid = CALIB.jointHybrid;
+  const jreg = new Uint8Array(nM);
+  const jdir = new Float64Array(2 * nM);
+  const jmks = new Float64Array(nM);
+  const jphi = new Float64Array(nM);
+  const jrflips = new Uint8Array(nM);
   const flips = new Uint8Array(nM);
   let noLift = false;
   const supActive = frame.supports.map(() => true);
@@ -751,7 +767,25 @@ function solveCombo(fr: Frame3, model: ScaffoldModel, loads0: Loads3, secondOrde
       } else {
         if (secondOrder && Ns) st.N = Ns[k];
         // a standard joint opened under tension: no axial stiffness, bending through the spigot
-        if (m.joint && jopen[k]) st.k = [[spliceSlack > 0 ? jk[k] : JOINT_OPEN, Infinity, Infinity, Infinity, jointK(), jointK()], undefined];
+        if (m.joint && (jopen[k] || hybrid)) {
+          const c = jointK();
+          const ax = jopen[k] ? (spliceSlack > 0 ? jk[k] : JOINT_OPEN) : Infinity;
+          if (!hybrid) st.k = [[ax, Infinity, Infinity, Infinity, c, c], undefined];
+          else if (!jreg[k]) st.k = [[ax, Infinity, Infinity, Infinity, JOINT_RIGID * c, JOINT_RIGID * c], undefined];
+          else {
+            // tangent of the law M(φ)·e at the state of the step before: along the rotation its slope
+            // with the offset (M = k·(φ − φ_off)), across it the secant M / φ
+            const phi0 = m.jointPlay ?? JOINT_PLAY;
+            const kr = jreg[k] === 1 ? JOINT_FREE * c : c;
+            const M = jointMoment(jreg[k] === 1 ? 0 : jphi[k], 1, phi0, c) - jointMoment(0, 1, phi0, c) + jmks[k];
+            const kt = jphi[k] > 1e-9 ? Math.min(Math.max(M / jphi[k], JOINT_FREE * c), JOINT_RIGID * c) : JOINT_RIGID * c;
+            const off = jreg[k] === 1 ? -jmks[k] / kr : phi0 - jmks[k] / c;
+            const [ex, ey] = [jdir[2 * k], jdir[2 * k + 1]];
+            st.k = [[ax, Infinity, Infinity, Infinity, kr * ex * ex + kt * ey * ey, kr * ey * ey + kt * ex * ex], undefined];
+            st.kyz = [(kr - kt) * ex * ey, undefined];
+            st.d0 = [[0, 0, 0, 0, off * ex, off * ey], undefined];
+          }
+        }
         if (m.conn && (kc[k][0] || kc[k][1])) {
           const e = frame.members[k].ends!;
           st.k = [0, 1].map((i) => (kc[k][i] ? [Infinity, Infinity, kc[k][i]![3], kc[k][i]![0], kc[k][i]![1], kc[k][i]![2]] : e[i]?.k)) as MemberState['k'];
@@ -850,6 +884,43 @@ function solveCombo(fr: Frame3, model: ScaffoldModel, loads0: Loads3, secondOrde
           if (Math.abs(nk - jk[k]) > 0.03 * jk[k]) changed = true;
           jk[k] = nk;
         }
+      }
+    // standard joints by the hybrid model: where each joint is on its law (rigid up to the moment of
+    // the contact M_KS(N), free up to φ0, then the spring) and which way it turns
+    if (hybrid)
+      for (let k = 0; k < nM; k++) {
+        const mr = r.members[k];
+        if (!members[k].joint || !mr) continue;
+        const mks = jointMoment(0, -mr.N, 0);
+        const phi0 = members[k].jointPlay ?? JOINT_PLAY;
+        const c = jointK();
+        let reg = jreg[k];
+        let [ex, ey] = [jdir[2 * k], jdir[2 * k + 1]];
+        let phi = 0;
+        if (reg === 0) {
+          // the end moment on the member is against the rotation of its end
+          const M = Math.hypot(mr.fi[4], mr.fi[5]);
+          if (M > 1.001 * mks + 0.5) [reg, ex, ey] = [1, -mr.fi[4] / M, -mr.fi[5] / M];
+        } else {
+          phi = Math.hypot(mr.di[4], mr.di[5]);
+          if (mr.di[4] * ex + mr.di[5] * ey <= 0 || phi < 1e-9) reg = 0;
+          else [reg, ex, ey] = [phi > phi0 ? 2 : 1, mr.di[4] / phi, mr.di[5] / phi];
+        }
+        if (reg !== jreg[k]) {
+          // a joint that keeps changing stays as it is (as the diagonals and the bases)
+          if (jrflips[k] >= 6) continue;
+          jrflips[k]++;
+          jreg[k] = reg;
+          changed = true;
+        } else if (reg) {
+          // moment the offset stands for: its direction and M_KS(N) have to settle
+          const w = (reg === 1 ? mks : Math.abs(c * phi0 - mks)) / JOINT.MRd;
+          dk = Math.max(dk, w * Math.hypot(ex - jdir[2 * k], ey - jdir[2 * k + 1]), Math.abs(mks - jmks[k]) / JOINT.MRd);
+        }
+        jphi[k] = reg ? phi : 0;
+        jdir[2 * k] = ex;
+        jdir[2 * k + 1] = ey;
+        jmks[k] = mks;
       }
     // connections: secant stiffness from the end moments
     const newN = new Float64Array(nM);
@@ -1111,6 +1182,7 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
   const ledgerRuns: { part: string; members: number[]; L: number }[] = [];
   {
     const decked = new Set(model.decks.filter((d) => d.carrier !== undefined).map((d) => d.carrier!));
+    const heldParts = new Set(model.held ?? []);
     const partsAt = new Map<number, Set<string>>();
     const stdNodes = new Set<number>();
     const free: number[] = [];
@@ -1119,7 +1191,7 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
       if (m.kind === 'standard') for (const n of [fm.i, fm.j]) stdNodes.add(n);
       if (m.kind !== 'ledger' || m.floating) return;
       for (const n of [fm.i, fm.j]) (partsAt.get(n) ?? partsAt.set(n, new Set()).get(n)!).add(m.part);
-      if (m.ledger && !(m.carrier !== undefined && decked.has(m.carrier))) free.push(k);
+      if (m.ledger && !(m.carrier !== undefined && decked.has(m.carrier)) && !heldParts.has(m.part)) free.push(k);
     });
     const run = new Map<number, number>();
     const root = (k: number): number => (run.get(k) === k ? k : root(run.get(k)!));
@@ -1298,6 +1370,14 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
             const b = standardBuckling(lcrOut[k], dims[0], dims[1], dims[2]);
             put({ part: m.part, check: 'buckling', eta: -N / Math.min(b.NRd, T.NRd), combo: cb.name, N, detail: `⊥: L_cr = ${lcrOut[k].toFixed(2)} m, χ = ${b.chi.toFixed(2)}, N_b,Rd = ${(b.NRd / 1e3).toFixed(1)} kN` });
           }
+          // a standard on the spigot of a ledger receiver (on a ledger): the force across the spigot
+          if (m.spigot) {
+            const sf = sectionForces(mr, 0);
+            const FH = Math.hypot(sf.Vy, sf.Vz);
+            put({ part: m.part, check: 'joint', eta: FH / SPIGOT_FH_RD, combo: cb.name, N: sf.N, V: FH, at: frame.nodes[fk.i], detail: `Zapfen: F_H = ${(FH / 1e3).toFixed(2)} kN, F_H,Rd = ${(SPIGOT_FH_RD / 1e3).toFixed(1)} kN` });
+            const VRd = m.uha?.[0];
+            if (VRd !== undefined && sf.N < 0) put({ part: m.part, check: 'joint', eta: -sf.N / VRd, combo: cb.name, N: sf.N, at: frame.nodes[fk.i], detail: `UHA mit Zapfen: V_z = ${(-sf.N / 1e3).toFixed(2)} kN, V_z,Rd = ${(VRd / 1e3).toFixed(1)} kN (Z-8.22-863, 3.2.2.1.4)` });
+          }
           if (m.joint) {
             const sf = sectionForces(mr, 0);
             const M = Math.hypot(sf.My, sf.Mz);
@@ -1335,6 +1415,12 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
             const ci2 = connInteraction(m.head!, v, f);
             const fk = frame.members[k];
             put({ part: m.part, check: 'conn', eta: ci2.eta, combo: cb.name, detail: `Gl. ${ci2.eq}: ${Object.entries(ci2.parts).filter(([, x]) => x >= 0.05).map(([n, x]) => `${n} ${x.toFixed(2)}`).join(', ')}`, N: f.N, M: f.My, V: f.Vz, at: frame.nodes[e === 0 ? fk.i : fk.j] });
+          }
+          // the end in a ledger receiver UHA on another ledger: the vertical force it bears
+          const uha = m.uha?.[e];
+          if (uha) {
+            const Vz = Math.max(e === 0 ? mr.fi[2] : mr.fj[2], 0);
+            put({ part: m.part, check: 'conn', eta: Vz / uha, combo: cb.name, V: Vz, at: frame.nodes[e === 0 ? frame.members[k].i : frame.members[k].j], detail: `UHA: V_z = ${(Vz / 1e3).toFixed(2)} kN, V_z,Rd = ${(uha / 1e3).toFixed(1)} kN (Z-8.22-863, 3.2.2.1.4)` });
           }
           // an inner node of the ledger (e.g. a UHA hanging on it): cross-section of the span
           if (!v && m.conn) {
@@ -1393,14 +1479,28 @@ export function prepareAnalysis(model: ScaffoldModel, opt: AnalysisOptions, weak
       }
     });
 
-    // ledgers in compression that nothing holds sideways: flexural buckling about the weak axis
+    // ledgers in compression that nothing holds sideways: flexural buckling about the weak axis; of
+    // the reinforced ledgers UHV their top chord (its share of N and the couple of the bending)
     for (const run of ledgerRuns) {
+      const key = members[run.members[0]].ledger!;
+      const top = key === 'uhv' || key === 'uhv2' ? UHV_TOP[key] : undefined;
       let N = 0;
       for (const k of run.members) {
         const mr = r.members[k];
-        if (mr) N = Math.min(N, sectionForces(mr, 0).N, sectionForces(mr, mr.L).N);
+        if (!mr) continue;
+        for (const x of [0, mr.L / 2, mr.L]) {
+          const sf = sectionForces(mr, x);
+          // (My positive: tension on top)
+          N = Math.min(N, top ? sf.N * top.share + sf.My / top.h : sf.N);
+        }
       }
-      const b = N < -1 ? ledgerBuckling(LEDGERS[members[run.members[0]].ledger!], run.L) : undefined;
+      if (!(N < -1)) continue;
+      if (top) {
+        const NbRd = uhvTopBuckling(key as 'uhv' | 'uhv2', run.L);
+        put({ part: run.part, check: 'ledger', eta: -N / NbRd, combo: cb.name, N, detail: `EN 1993-1-1, Eq. 6.46: Obergurt seitlich nicht gehalten, L_cr = ${run.L.toFixed(2)} m, N_b,Rd = ${(NbRd / 1e3).toFixed(1)} kN` });
+        continue;
+      }
+      const b = ledgerBuckling(LEDGERS[key], run.L);
       if (b) put({ part: run.part, check: 'ledger', eta: -N / b.NbRd, combo: cb.name, N, detail: `EN 1993-1-1, Eq. 6.46: L_cr = ${run.L.toFixed(2)} m, χ = ${b.chi.toFixed(2)}, N_b,Rd = ${(b.NbRd / 1e3).toFixed(1)} kN` });
     }
 

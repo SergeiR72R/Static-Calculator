@@ -4,7 +4,7 @@ import { analyzeScaffold } from './structure';
 import { buildScaffoldModel } from './model';
 import { DEFAULT_ANALYSIS, GAMMA_F, analyzeScaffoldModel, buildCombos, buildLoadCases, mergeResults, prepareAnalysis, weakDofs } from './analysis';
 import type { UserLoad } from './userLoads';
-import { COUPLER, COUPLER_SLIP_K, E_STEEL, JACK_CHECK, JOINT, JOINT_TENSION, LEDGERS, SCAFFOLD_TUBE, TUBES, connCz, connInteraction, connKy, connResistance, couplerUtilisation, deckLoadClass, ledgerBuckling, ledgerSpanCheck, oppositeOmega, rosetteBase, rosetteTension, tubeCheck, tubeUtilisation, ubkData, ubhData, ublData, uwtHookUtilisation } from './upflex';
+import { CALIB, COUPLER, COUPLER_SLIP_K, E_STEEL, JACK_CHECK, JOINT, JOINT_TENSION, LEDGERS, SCAFFOLD_TUBE, TUBES, connCz, connInteraction, connKy, connResistance, couplerUtilisation, deckLoadClass, ledgerBuckling, ledgerSpanCheck, oppositeOmega, rosetteBase, rosetteTension, tubeCheck, tubeUtilisation, ubkData, ubhData, ublData, uwtHookUtilisation } from './upflex';
 import { periDxf, towerParts, type TestPart } from './testDxf';
 
 const tower = (edit?: (p: TestPart[]) => void) => {
@@ -428,6 +428,54 @@ describe('scaffold analysis', () => {
     expect(Math.max(...second.combos.map((c) => c.dh))).toBeGreaterThan(Math.max(...first.combos.map((c) => c.dh)) * 1.05);
   });
 
+  it('standard joints as PERI ForceControl: rigid up to the contact moment, then the play, then the spring', () => {
+    const m = buildScaffoldModel(tower());
+    // the play of the joints by their standards: UVR on the base standard UVB 24, UVR on UVR
+    expect([...new Set(m.members.filter((x) => x.joint).map((x) => x.jointPlay))].sort()).toEqual([0.01, 0.026]);
+    const run = () => analyzeScaffoldModel(m, { ...DEFAULT_ANALYSIS, outdoor: false });
+    const hybrid = run();
+    CALIB.jointHybrid = false;
+    const spring = (() => {
+      try {
+        return run();
+      } finally {
+        CALIB.jointHybrid = true;
+      }
+    })();
+    for (const c of hybrid.combos) {
+      expect(c.ok).toBe(true);
+      expect(c.converged).toBe(true);
+      expect(c.iterations).toBeLessThan(12);
+    }
+    // the unbraced tower sways more once its joints turn in their play
+    const dh = (r: typeof hybrid) => Math.max(...r.combos.map((c) => c.dh));
+    expect(dh(hybrid)).toBeGreaterThan(dh(spring) * 1.2);
+    expect(dh(hybrid)).toBeLessThan(dh(spring) * 2);
+    // braced at the bottom lift: the joints above it carry little compression, so little contact moment,
+    // and turn in their play too; the sway stays a matter of millimetres
+    const mb = buildScaffoldModel(tower(braced));
+    const bx = analyzeScaffoldModel(mb, { ...DEFAULT_ANALYSIS, outdoor: false });
+    expect(bx.combos.every((c) => c.ok && c.converged)).toBe(true);
+    expect(Math.max(...bx.combos.filter((c) => /x$/.test(c.name)).map((c) => c.dh))).toBeLessThan(0.01);
+  });
+
+  it('ledger on ledger: the receiver UHA is checked for the vertical force it bears (Z-8.22-863, 3.2.2.1.4)', () => {
+    const st = tower((p) => {
+      braced(p);
+      p.push({ art: 'UH', rot: 'y', t: [1 + 0.015, 0.042, 0.29] });
+      for (const y of [0, 2]) p.push({ art: 'UHA', rot: 'x', t: [1, y, 0.27] });
+    });
+    const led = st.parts.find((w) => w.cls.kind === 'ledger' && Math.abs(w.min[0] - 1) < 0.1 && w.max[1] - w.min[1] > 1)!;
+    const m = buildScaffoldModel(st, [{ id: 'a', name: 'load', case: 'Q', kind: 'point', value: 2e3, at: 0.5, parts: [led.part.id] }]);
+    expect(m.members.filter((x) => x.part === led.part.id).flatMap((x) => x.uha ?? []).filter((x) => x)).toEqual([2500, 2500]);
+    const r = analyzeScaffoldModel(m, { ...DEFAULT_ANALYSIS, outdoor: false });
+    const c = r.checks.find((x) => x.part === led.part.id && x.check === 'conn')!;
+    expect(c.detail).toMatch(/^UHA: V_z = .* V_z,Rd = 2\.5 kN/);
+    // half of 1.5 × 2 kN and of the weight of the ledger at each end
+    expect(c.eta * 2.5).toBeGreaterThan(1.5);
+    expect(c.eta * 2.5).toBeLessThan(1.7);
+  });
+
   it('anchor: tube to the structure takes horizontal load, checked against the coupler', () => {
     const st = tower((p) => {
       p.push({ art: 'TUBE', rot: 'nx', t: [-0.06, 0, 4.2] });
@@ -489,9 +537,11 @@ describe('scaffold analysis', () => {
     expect(r.anchors[0].Fc).toBeGreaterThan(0);
     expect(r.anchors[0].eta).toBeGreaterThan(0);
     expect(r.checks.find((c) => c.check === 'anchor')?.detail).toMatch(/^EN 12811-1, (C\.1|Eq\. 10)/);
-    // the sway along the tube is smaller than without the anchor
+    // the sway along the tube is smaller than without the anchor (under a wind the tower stands up to
+    // either way: beyond it one of the two gives way and goes on in first order)
+    const calm = { ...DEFAULT_ANALYSIS, outdoor: true, qMax: 300 };
     const dy = (x: typeof r) => x.combos.find((c) => c.name === 'R +y')!.dh;
-    expect(dy(r)).toBeLessThan(dy(analyzeScaffoldModel(buildScaffoldModel(auto), { ...DEFAULT_ANALYSIS, outdoor: true, qMax: 800 })));
+    expect(dy(analyzeScaffoldModel(m, calm))).toBeLessThan(dy(analyzeScaffoldModel(buildScaffoldModel(auto), calm)));
     // and the other way round: a recognised anchor made no anchor
     const anchored = tower((p) => {
       p.push({ art: 'TUBE', rot: 'nx', t: [-0.06, 0, 4.2] });

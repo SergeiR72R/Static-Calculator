@@ -17,7 +17,7 @@ import { findPeriProduct, periSI } from '../sections/peri';
 import { connectorPositions, deckedLedger, type ScaffoldStructure, type WorldPart } from './structure';
 import type { PartKind } from './catalog';
 import { partKg } from './weights';
-import { CALIB, deckLoadClass, E_STEEL, G_STEEL, JACK, LEDGERS, TUBES, UBK_HEAD, VARIANT_TUBE, connCz, couplerSlipK, jointK, connKx, connKy, connKz, ubhData, ubkData, ublData, ubsData, type DiagonalData, type LedgerHead, type Variant } from './upflex';
+import { CALIB, deckLoadClass, E_STEEL, G_STEEL, JACK, LEDGERS, TUBES, UBK_HEAD, VARIANT_TUBE, connCz, couplerSlipK, jointK, jointPlay, uhaVzRd, connKx, connKy, connKz, ubhData, ubkData, ublData, ubsData, type DiagonalData, type LedgerHead, type Variant } from './upflex';
 import { planBlockLoads, type PlanLoads } from './planLoads';
 import { orderedAxis, type UserFixing, type UserLoad, type UserLoadWhen } from './userLoads';
 
@@ -43,6 +43,12 @@ export interface ModelMember {
   tube?: keyof typeof TUBES;
   /** the member starts at a standard joint */
   joint?: boolean;
+  /** ledger ends in a ledger receiver UHA on another ledger: the vertical force each bears, N */
+  uha?: [number | undefined, number | undefined];
+  /** a standard on the spigot of a ledger receiver (on a ledger): its horizontal force is checked */
+  spigot?: boolean;
+  /** free rotation φ0 of that joint by the pair of standards (hybrid model), rad */
+  jointPlay?: number;
   /** that joint is bolted: it carries tension in any case (ModelOptions.bolted) */
   bolted?: boolean;
   /** bottom chord or web member of the end panel of a lattice girder (part of the girder) */
@@ -109,6 +115,8 @@ export interface DeckShare {
 
 export interface ScaffoldModel {
   frame: FrameModel3;
+  /** ledgers held sideways by decks that are loads only (UserLoad.decks: the decks of a section of the designer) */
+  held?: string[];
   /**
    * a plane frame (section of the designer) held out of its plane at every node: the standards are
    * checked for buckling out of the plane between the levels of their ledgers on their own
@@ -285,6 +293,10 @@ interface Col {
   ns: number[];
   /** the bottom is carried by a member (hinged there) */
   onCarrier: boolean;
+  /** … a ledger (on the spigot of a ledger receiver UHA) */
+  onLedger?: boolean;
+  /** … and the vertical force the receiver with the spigot bears there (by its article), N */
+  spigotRd?: number;
 }
 
 interface Attach {
@@ -295,6 +307,8 @@ interface Attach {
   conn?: Variant | null;
   connCap?: Variant | null;
   k?: number[];
+  /** the end sits in a ledger receiver UHA on another ledger: the vertical force it bears, N */
+  uha?: number;
   /** a standard under a beam that carries it (rigidly, with a beam adapter UVA): a support of the beam */
   bears?: boolean;
   /** a standard holding a ULS Flex girder from below (it stands on something): a support of the girder */
@@ -799,7 +813,17 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
         continue;
       }
       const u = carrierUnder(P, c, -0.06, 0.4, ['ledger', 'beam', 'girder', 'bracket']);
-      if (u) c.end[e] = end(interAt(u.c, u.pr.q, u.pr.t), u.pr.q);
+      if (u) {
+        c.end[e] = end(interAt(u.c, u.pr.q, u.pr.t), u.pr.q);
+        // on a ledger: the receiver UHA of the drawing there (the weakest, if several)
+        if (u.c.kind === 'ledger') {
+          const R = st.parts
+            .filter((w) => w.min[0] <= P[0] + 0.15 && w.max[0] >= P[0] - 0.15 && w.min[1] <= P[1] + 0.15 && w.max[1] >= P[1] - 0.15 && w.min[2] <= P[2] + 0.2 && w.max[2] >= P[2] - 0.2)
+            .map((w) => (w.cls.kind === 'ledger' ? undefined : uhaVzRd(`${w.part.name} ${w.part.desc}`)))
+            .filter((x): x is number => x !== undefined);
+          if (R.length) c.end[e]!.uha = Math.min(...R);
+        }
+      }
     }
   }
 
@@ -945,6 +969,15 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
     if (carried) {
       carried.c.inter.push({ node: c.ns[0], offset: [carried.pr.q[0] - c.x, carried.pr.q[1] - c.y, carried.pr.q[2] - c.z0], t: Math.min(Math.max(carried.pr.t, 0), 1) });
       c.onCarrier = true;
+      c.onLedger = carried.c.kind === 'ledger';
+      if (c.onLedger) {
+        // the ledger receiver with the spigot it stands on (the weakest, if several are drawn there)
+        const R = st.parts
+          .filter((w) => w.cls.kind !== 'ledger' && w.cls.kind !== 'standard' && Math.hypot((w.min[0] + w.max[0]) / 2 - c.x, (w.min[1] + w.max[1]) / 2 - c.y) < 0.15 && w.min[2] <= foot + 0.2 && w.max[2] >= foot - 0.75)
+          .map((w) => uhaVzRd(`${w.part.name} ${w.part.desc}`))
+          .filter((x): x is number => x !== undefined);
+        if (R.length) c.spigotRd = Math.min(...R);
+      }
       // its spindle is the rigid arm from the carrier to the bottom of the standard
       for (const w of under) absorbed.add(w.part.id);
       return;
@@ -1326,6 +1359,7 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
         ledger: c.ledger,
         tube: c.tube,
         conn: c.kind === 'ledger' ? [first ? (A.conn ?? null) : null, last ? (B.conn ?? null) : null] : undefined,
+        ...(c.kind === 'ledger' && ((first && A.uha) || (last && B.uha)) ? { uha: [first ? A.uha : undefined, last ? B.uha : undefined] as [number | undefined, number | undefined] } : {}),
         connCap: c.kind === 'ledger' && ((first && A.connCap && A.connCap !== A.conn) || (last && B.connCap && B.connCap !== B.conn)) ? [first ? (A.connCap ?? A.conn ?? null) : null, last ? (B.connCap ?? B.conn ?? null) : null] : undefined,
         g: c.g,
         carrier: carrierOut.length,
@@ -1679,7 +1713,8 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
       const base = i === 0 && !c.onCarrier && (foot || bases.some((b) => b.column === ci));
       const L = c.zs[i + 1] - c.zs[i];
       const tubeAt = base ? Math.min(Math.max(TUBE_ABOVE_PIN - (c.zs[0] - zPin), 0), L) : undefined;
-      mm.push({ kind: 'standard', part: p.w.part.id, tube: t, joint, ...(joint && bolted.has(p.w.part.id) ? { bolted: true } : {}), g: (partKg(p.w.part) ?? TUBES[t].g * nominal) / nominal, ...(tubeAt !== undefined ? { tubeAt } : {}) });
+      const name = (q: typeof p) => `${q.w.part.name} ${q.w.part.desc}`;
+      mm.push({ kind: 'standard', part: p.w.part.id, tube: t, joint, ...(joint ? { jointPlay: jointPlay(name(p), name(c.parts[pi - 1])) } : {}), ...(joint && bolted.has(p.w.part.id) ? { bolted: true } : {}), ...(hinged && c.onLedger ? { spigot: true, ...(c.spigotRd !== undefined ? { uha: [c.spigotRd, undefined] as [number, undefined] } : {}) } : {}), g: (partKg(p.w.part) ?? TUBES[t].g * nominal) / nominal, ...(tubeAt !== undefined ? { tubeAt } : {}) });
     }
   });
   // spindles: clamped in the standard, hinged on the base plate / platform
@@ -1975,6 +2010,7 @@ export function buildScaffoldModel(st: ScaffoldStructure, userLoads0: UserLoad[]
     lengths: fm.map(memberLength),
     ...(opts.supportsManual ? { suspended: true } : {}),
     ...(opts.plane ? { plane: true } : {}),
+    ...(userLoads0.some((l) => l.decks) ? { held: [...new Set(userLoads0.filter((l) => l.decks).flatMap((l) => l.parts))] } : {}),
     nodeColumn: Int32Array.from(nodeCol),
     bases: bases.map((b) => ({ ...b, standard: cols[b.column]?.parts[0]?.w.part.id })),
     anchors,

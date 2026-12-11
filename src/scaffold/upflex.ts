@@ -389,6 +389,30 @@ export function tubeCheck(R: { NRd: number; MRd: number; VRd: number; MtRd: numb
  */
 export const JOINT = { k: 12900 * kNcm, MRd: 113 * kNcm, NRd: 100 * kN, MKS: 77 * kNcm };
 
+/**
+ * Free rotation φ0 of a standard joint (approval table 34 as in the ForceControl handbook 4.15.1.1) by
+ * the standard above and the one below (names of the parts): on a base standard UVB 24 / 49 0.0100,
+ * UVB 25 / 50 0.0105; UVR-2 on UVR 0.0157; a base standard (or UVH 50) on a standard 0.0207; else
+ * (UVR, UVH, UVH-2 on UVR or UVR-2; pairs the table does not list) 0.0260 rad.
+ */
+export function jointPlay(upper: string, lower: string): number {
+  if (/\bUVB\b/i.test(lower)) return /\bUVB\s*(25|50)\b/i.test(lower) ? 0.0105 : 0.01;
+  if (/\bUVB\b|\bUVH\s*50\b/i.test(upper)) return 0.0207;
+  if (/\bUVR-2\b/i.test(upper) && !/\bUVR-2\b/i.test(lower)) return 0.0157;
+  return 0.026;
+}
+
+/**
+ * Hybrid model of the standard joint (approval 3.2.8, ForceControl handbook 4.15.1): rigid up to the
+ * moment of the contact of the tube ends M_KS,Rd(N) = M_KS,max·sin(π·N / N_D,Rd), then the free
+ * rotation φ0, then the spigot as a spring C_SB. Moment at the rotation φ ≥ 0 under the compression
+ * Nc ≥ 0 (N, N·m, rad); c: the spring.
+ */
+export function jointMoment(phi: number, Nc: number, phi0: number, c: number = JOINT.k): number {
+  const n = Math.min(Math.max(Nc, 0) / JOINT.NRd, 1);
+  return JOINT.MKS * Math.sin(Math.PI * n) + c * Math.max(phi - phi0, 0);
+}
+
 /** moment resistance of a standard joint under the compression Nc ≥ 0 (Gl. 26): M_SB,Rd + M_KS,Rd(N) */
 export function jointMomentRd(Nc: number): number {
   const n = Math.min(Math.max(Nc, 0) / JOINT.NRd, 1);
@@ -453,6 +477,9 @@ export const CALIB = {
   connLinear: false,
   /** rotational stiffness of the standard joints */
   joint: 1,
+  /** standard joints by the hybrid model (rigid, free rotation φ0, spring: as PERI ForceControl); off:
+   * the spring alone */
+  jointHybrid: true,
   /** slip of the couplers */
   couplerSlip: 1,
   /** axial stiffness of the diagonals: all, and by type */
@@ -966,6 +993,37 @@ export const JACK_CHECK = {
   foot: { NRd: 126.3 * kN, MRd: 119.2 * kNcm, VRd: 46.4 * kN, MtRd: 116.8 * kNcm },
   head: { NcRd: 75.4 * kN, NRd: 224.6 * kN, MRd: 195.0 * kNcm, VRd: 82.3 * kN, MtRd: 199.7 * kNcm },
 };
+
+/**
+ * Top chord of the reinforced ledgers UHV / UHV Plus (RHP 60×30×3 S355) and UHV-2 (RHP 60×30×2.4
+ * S460): its share of the axial force of the ledger (by the areas), the distance of the chord axes and
+ * the buckling resistance out of the plane by the system length (ForceControl handbook 3.1.1; between
+ * the lengths of the table the next longer one, beyond them with 1/L²). Decks or ledgers across hold
+ * it: no check then.
+ */
+export const UHV_TOP: Record<'uhv' | 'uhv2', { share: number; h: number; NbRd: [number, number][] }> = {
+  uhv: { share: 4.81 / 7.82, h: 0.11, NbRd: [[1.5, 44.6 * kN], [2.0, 40.3 * kN], [2.5, 35.0 * kN], [3.0, 29.1 * kN]] },
+  uhv2: { share: 3.94 / 6.95, h: 0.11, NbRd: [[1.75, 41.4 * kN], [2.0, 37.3 * kN], [2.25, 32.1 * kN], [2.5, 26.6 * kN]] },
+};
+export function uhvTopBuckling(key: 'uhv' | 'uhv2', L: number): number {
+  const t = UHV_TOP[key].NbRd;
+  const row = t.find(([l]) => L <= l + 0.03);
+  if (row) return row[1];
+  const [l, n] = t[t.length - 1];
+  return n * (l / L) ** 2;
+}
+
+/**
+ * Ledger on a ledger (ledger receiver UHA, approval 3.2.2.1.4; ForceControl handbook 4.24): vertical
+ * force it bears by the name of the part — UHA 2.5 kN, UHA-2 15.0 kN, the halves (with or without
+ * spigot) 12.7 kN. The spigot of a half with a standard on it carries F_H,Rd = 7.5 kN across (4.25).
+ */
+export function uhaVzRd(name: string): number | undefined {
+  if (!/\bUHA(-2)?\b/i.test(name)) return undefined;
+  if (/halb|half|zapf|spigot/i.test(name)) return 12.7 * kN;
+  return /\bUHA-2\b/i.test(name) ? 15.0 * kN : 2.5 * kN;
+}
+export const SPIGOT_FH_RD = 7.5 * kN;
 
 /**
  * Hook of the scaffold anchor (wall tie) UWT, ForceControl handbook 5.8:

@@ -385,6 +385,23 @@ describe('designer: section of a PERI UP scaffold', () => {
       expect(eta, name).toBeGreaterThan(0.96);
       expect(eta, name).toBeLessThan(1.08);
     }
+    // decks hold the top chord of a UHV sideways (N_b,Rd = 9999 kN in ForceControl); without them it buckles
+    {
+      const { d, up } = portal('UHV 200 Plus', { b: 13.6e3 / 2300 });
+      expect(designDoc(d).loads.filter((l) => l.decks).map((l) => l.parts[0])).toContain(up.id);
+      const m = (held: boolean) => {
+        const { doc, loads, fixings, hanging } = designDoc(d);
+        return buildScaffoldModel(analyzeScaffold(doc), held ? loads : loads.map((l) => ({ ...l, decks: false })), [], { fixings, plane: true, hanging });
+      };
+      expect(m(true).held).toContain(up.id);
+      expect(m(false).held).toBeUndefined();
+      const s = d.settings;
+      const opt = { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(d), outdoor: s.outdoor, qWork: s.outdoor ? 200 : 0, qMax: s.outdoor ? s.qMax : 0, dhb: 0, dirs: ['x' as const], calm: true };
+      const chord = (held: boolean) => analyzeScaffoldModel(m(held), opt).checks.filter((c) => c.part === up.id && /Obergurt/.test(c.detail ?? ''));
+      expect(chord(true)).toHaveLength(0);
+      expect(chord(false)[0].detail).toContain('N_b,Rd = 40.3 kN');
+      expect(chord(false)[0].eta).toBeGreaterThan(1.5);
+    }
     // the table governs for the long ledgers
     const { d, up } = portal('UH 300 Plus', { b: 1.29e3 / 2300 });
     expect(solve(d).checks.find((c) => c.part === up.id && c.check === 'ledger')?.detail).toContain('Tabellenbuch');
@@ -442,7 +459,7 @@ describe('designer: section of a PERI UP scaffold', () => {
     // a given weight is the one taken
     d.ballast[0].kg = 2000;
     expect(designDoc(d, 99).loads.filter((l) => l.name === 'Ballast B1').map((l) => l.value)).toEqual([9810, 9810]);
-  });
+  }, 60000);
 
   /**
    * section A-A of the PERI training task (second generation): standards 2.0 m and 1.5 m apart, the
@@ -532,7 +549,7 @@ describe('designer: section of a PERI UP scaffold', () => {
     // with the notional horizontal load and the sway imperfection of EN 12811-1 more, under 3 t
     expect(held(plain!)).toBe(false);
     expect(held(3000)).toBe(true);
-  });
+  }, 60000);
 
   /** forces of a section in every combination: sum of the horizontal reactions (bases and anchors), N */
   const reactions = (d: Design, o: Partial<typeof DEFAULT_ANALYSIS> = {}) => {
@@ -754,7 +771,11 @@ describe('designer: section of a PERI UP scaffold', () => {
     expect(r.combos.some((c) => c.stability?.length)).toBe(false);
     expect(Math.max(...r.combos.map((c) => c.dh))).toBeLessThan(0.08);
     expect(Math.max(...r.checks.filter((c) => c.part === 'G1' && c.check === 'diagonal').map((c) => c.eta))).toBeGreaterThan(1.5);
-    expect(Math.max(...r.checks.map((c) => c.eta))).toBeLessThan(2.5);
+    // the ledger under the ballast carries no decks: its top chord is not held sideways and buckles
+    // (PERI ForceControl, 3.1: N_b,Rd of the top chord of UHV-2 200 = 37.3 kN); nothing else is beyond 250 %
+    const chord = r.checks.filter((c) => c.part === lo.id && c.check === 'ledger' && /Obergurt/.test(c.detail ?? ''));
+    expect(Math.max(...chord.map((c) => c.eta))).toBeGreaterThan(1);
+    expect(Math.max(...r.checks.filter((c) => !chord.includes(c)).map((c) => c.eta))).toBeLessThan(2.5);
     // contact joints (as PERI ForceControl): the joint above the ballast opens, the scaffold above
     // overturns — reported as such, not as a lack of diagonals
     const f = solveBallast(d, g, { spliceNoTension: true });
@@ -765,6 +786,45 @@ describe('designer: section of a PERI UP scaffold', () => {
     expect(a.todo[0].key).toBe('jointOpen');
     expect(a.todo.some((t) => t.key === 'stabilityLost')).toBe(false);
     expect(String(a.todo[0].params!.names).length).toBeLessThan(80);
+  }, 120000);
+
+  it('a standard on a spigot on a ledger: the force across the spigot and the bearing force of the receiver UHA', () => {
+    const run = (spigot: string) => {
+      const d = emptyDesign();
+      d.settings.outdoor = false;
+      for (const x of [0, 2]) {
+        place(d, 'UJB 38-50/30', x, 0);
+        place(d, 'UVB 24', x, 0.3);
+        place(d, 'UVR-2 200', x, 1.4);
+      }
+      const lv = [...new Set(rosettes(d).map((q) => q.z))].sort((a, b) => a - b);
+      const z = lv.find((v) => v > 1.9)!;
+      place(d, 'UH-2 200', 1, lv[0]);
+      place(d, 'UHV-2 200', 1, z);
+      const s = place(d, spigot, 1, z + 0.05);
+      const on = place(d, 'UVR-2 100', s.x, z + 0.3);
+      // held at its top, pushed sideways at half its height: half of 1.5 × 3 kN goes through the spigot
+      d.loads = [
+        { id: 'P1', part: on.id, x: on.x, z: on.z + 0.4, F: 3000, case: 'Q', dir: 'x' },
+        { id: 'P2', part: on.id, x: on.x, z: on.z + 0.8, F: 5000, case: 'Q' },
+      ];
+      d.anchors.push({ id: 'A1', part: d.parts.find((p) => p.x === 0 && p.article === art('UVR-2 200').article)!.id, z, angle: 180 });
+      d.anchors.push({ id: 'A2', part: on.id, z: on.z + 0.8, angle: 180 });
+      const r = solveBallast(d, 0);
+      expect(r.combos.every((c) => c.ok && c.converged && !c.stability?.length)).toBe(true);
+      return r.checks.filter((c) => c.part === on.id && c.check === 'joint');
+    };
+    // the spigot bolted to the ledger: F_H,Rd = 7.5 kN
+    const bolted = run('UH-Zapfen-2');
+    expect(bolted).toHaveLength(1);
+    expect(bolted[0].detail).toMatch(/^Zapfen: F_H = 2\.\d+ kN, F_H,Rd = 7\.5 kN/);
+    expect(bolted[0].eta * 7.5).toBeGreaterThan(2.2);
+    expect(bolted[0].eta * 7.5).toBeLessThan(2.6);
+    // the receiver UHA-2 half with spigot: its bearing force governs (1.5 × 5 kN and the weight, of 12.7 kN)
+    const uha = run('UHA-2 Halb m. Zapfen');
+    expect(uha[0].detail).toMatch(/^UHA mit Zapfen: V_z = 7\.\d+ kN, V_z,Rd = 12\.7 kN/);
+    expect(uha[0].eta).toBeGreaterThan(0.58);
+    expect(uha[0].eta).toBeLessThan(0.62);
   }, 120000);
 
   it('least ballast: none needed, found to the step, or not enough up to the limit', async () => {

@@ -108,7 +108,7 @@ describe('PERI components', () => {
     const item = (k: string) => p.items.find((i) => i.key === k)!;
     // M at midspan: R·1.3 − q·1.5²/2 = 11.25·1.3 − 8.4375 = 6.1875 kNm
     expect(item('M').Ed).toBeCloseTo(6.1875 * kN, 3);
-    expect(item('M').Rd).toBe(10.5 * kN);
+    expect(item('M').Rd).toBeCloseTo(10.523 * kN, 6);
     expect(item('V').Ed).toBeCloseTo(9.75 * kN, 3);
     expect(item('V').Rd).toBe(19.5 * kN);
     const ends = p.items.filter((i) => i.key === 'Rend');
@@ -117,7 +117,7 @@ describe('PERI components', () => {
     expect(ends[0].Rd).toBe(19.5 * kN); // between nodes (safe side)
     expect(ends[0].case).toBe('between');
     expect(item('Mm').Ed).toBeCloseTo(0.15 * kN, 3);
-    expect(item('Mm').Rd).toBe(6 * kN);
+    expect(item('Mm').Rd).toBeCloseTo(6.023 * kN, 6);
         expect(item('edge').eta).toBeCloseTo(0.16 / 0.2, 10);
     expect(p.ok).toBe(true);
     // supports under a node: cases 1 / 3
@@ -126,7 +126,7 @@ describe('PERI components', () => {
     const an2 = analyze(m2);
     const p2 = runChecks(an2, computeView(an2, { type: 'envelope' })!)!.peri[0];
     expect(p2.items.find((i) => i.key === 'Rend')!.Rd).toBe(24 * kN);
-    expect(p2.items.find((i) => i.key === 'Mm')!.Rd).toBe(10.5 * kN);
+    expect(p2.items.find((i) => i.key === 'Mm')!.Rd).toBeCloseTo(10.523 * kN, 6);
   });
 
   it('GT 24 continuous girder: intermediate support 30 kN; support at the girder end violates the edge distance', () => {
@@ -134,7 +134,7 @@ describe('PERI components', () => {
     const an = analyze(m);
     const p = runChecks(an, computeView(an, { type: 'envelope' })!)!.peri[0];
     const int = p.items.find((i) => i.key === 'Rint')!;
-    expect(int.Rd).toBe(30 * kN);
+    expect(int.Rd).toBeCloseTo(30.1 * kN, 6);
     // q_d = 3 kN/m, two spans 2 m: middle support 1.25·q·L = 7.5 kN
     expect(int.Ed).toBeCloseTo(7.5 * kN, 3);
     const edges = p.items.filter((i) => i.key === 'edge');
@@ -143,19 +143,19 @@ describe('PERI components', () => {
     expect(p.ok).toBe(false);
   });
 
-  it('VT 20: support force 24 kN closer than 45 cm to the girder end, 33 kN otherwise', () => {
+  it('VT 20 after EN 13377 (as PERI ForceControl): support force 16.6 kN closer than 45 cm to the girder end, 33.1 kN otherwise', () => {
     const m = girder('VT20K', 5.2, [['pinned', 0.2], ['pinned', 2.6], ['pinned', 5.0]], 2, 0);
     const an = analyze(m);
     const p = runChecks(an, computeView(an, { type: 'envelope' })!)!.peri[0];
     const ends = p.items.filter((i) => i.key === 'Rend');
     expect(ends.map((e) => [e.Rd / kN, e.case])).toEqual([
-      [24, 'near'],
-      [24, 'near'],
+      [16.6, 'near'],
+      [16.6, 'near'],
     ]);
     const int = p.items.find((i) => i.key === 'Rint')!;
-    expect([int.Rd / kN, int.case]).toEqual([33, 'far']);
-    expect(p.items.find((i) => i.key === 'M')!.Rd).toBe(7.5 * kN);
-    expect(p.items.find((i) => i.key === 'V')!.Rd).toBe(16.5 * kN);
+    expect([int.Rd / kN, int.case]).toEqual([33.1, 'far']);
+    expect(p.items.find((i) => i.key === 'M')!.Rd).toBeCloseTo(7.546 * kN, 6);
+    expect(p.items.find((i) => i.key === 'V')!.Rd).toBeCloseTo(16.6 * kN, 6);
     expect(p.items.some((i) => i.key === 'Mm')).toBe(false);
     expect(p.items.filter((i) => i.key === 'edge').every((e) => e.eta <= 1)).toBe(true);
   });

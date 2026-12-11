@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLASS_Q, COUPLER, JACK_CHECK, JOINT, JOINT_TENSION, SCAFFOLD_TUBE, TUBES, TUBE_NET, couplerUtilisation, deckLoadClass, jointMomentRd, tubeCheck } from './upflex';
+import { CLASS_Q, COUPLER, JACK_CHECK, JOINT, JOINT_TENSION, SCAFFOLD_TUBE, SPIGOT_FH_RD, TUBES, TUBE_NET, couplerUtilisation, deckLoadClass, jointMoment, jointMomentRd, jointPlay, tubeCheck, uhaVzRd, uhvTopBuckling } from './upflex';
 
 /**
  * Conformance with PERI ForceControl: the rows of the utilisation tables ("Auslastung", section 3.3)
@@ -494,5 +494,57 @@ describe('decks: load class by the span (approval table 29)', () => {
     // load class 3 on a deck allowed up to class 4: 2.0 / 3.0 = 0.67; up to class 6: 0.33
     expect(CLASS_Q[3] / CLASS_Q[4]).toBeCloseTo(0.67, 2);
     expect(CLASS_Q[3] / CLASS_Q[6]).toBeCloseTo(0.33, 2);
+  });
+});
+
+describe('values of the PERI ForceControl handbook (11/2026)', () => {
+  it('standard joint: free rotation φ0 by the pair of standards (table 34)', () => {
+    expect(jointPlay('Vertikalstiel UVR 200', 'Basisstiel UVB 24')).toBe(0.01);
+    expect(jointPlay('UVR-2 200', 'UVB 49')).toBe(0.01);
+    expect(jointPlay('UVH-2 100', 'Basisstiel UVB 25')).toBe(0.0105);
+    expect(jointPlay('UVR 200', 'UVB 50')).toBe(0.0105);
+    expect(jointPlay('UVR 200', 'UVR 300')).toBe(0.026);
+    expect(jointPlay('UVH 100', 'UVR 200')).toBe(0.026);
+    expect(jointPlay('UVR-2 200', 'UVR 200')).toBe(0.0157);
+    expect(jointPlay('UVR 200', 'UVR-2 200')).toBe(0.026);
+    expect(jointPlay('UVB 25', 'UVR 200')).toBe(0.0207);
+    expect(jointPlay('UVH 50', 'UVR-2 100')).toBe(0.0207);
+    // not in the table: taken as the largest play of the standards
+    expect(jointPlay('UVR-2 200', 'UVR-2 300')).toBe(0.026);
+  });
+
+  it('standard joint: rigid up to M_KS(N), free up to φ0, then the spring C_SB (4.15.1)', () => {
+    // the contact moment: M_KS,max · sin(π · N / D_Rd), largest at half the resistance in compression
+    expect(jointMoment(0, 0, 0.026)).toBeCloseTo(0, 9);
+    expect(jointMoment(0, JOINT.NRd / 2, 0.026)).toBeCloseTo(JOINT.MKS, 6);
+    expect(jointMoment(0, JOINT.NRd / 6, 0.026)).toBeCloseTo(JOINT.MKS / 2, 6);
+    expect(jointMoment(0, -5 * kN, 0.026)).toBeCloseTo(0, 9);
+    // the plateau, then C_SB = 12900 kNcm/rad
+    expect(jointMoment(0.02, JOINT.NRd / 2, 0.026)).toBeCloseTo(JOINT.MKS, 6);
+    expect(jointMoment(0.036, JOINT.NRd / 2, 0.026) - JOINT.MKS).toBeCloseTo(0.01 * 12900 * kNcm, 3);
+    expect(JOINT.k).toBeCloseTo(12900 * kNcm, 6);
+  });
+
+  it('top chord of the reinforced ledgers UHV (3.1) and the ledger receivers UHA (4.24, 4.25)', () => {
+    const rows: ['uhv' | 'uhv2', number, number][] = [
+      ['uhv', 1.5, 44.6],
+      ['uhv', 2.0, 40.3],
+      ['uhv', 2.5, 35.0],
+      ['uhv', 3.0, 29.1],
+      ['uhv2', 1.75, 41.4],
+      ['uhv2', 2.0, 37.3],
+      ['uhv2', 2.25, 32.1],
+      ['uhv2', 2.5, 26.6],
+    ];
+    for (const [k, L, N] of rows) expect(uhvTopBuckling(k, L)).toBeCloseTo(N * kN, 6);
+    // between the lengths: the longer one; beyond the table: with 1 / L²
+    expect(uhvTopBuckling('uhv2', 1.9)).toBeCloseTo(37.3 * kN, 6);
+    expect(uhvTopBuckling('uhv', 3.5)).toBeCloseTo(29.1 * kN * (3 / 3.5) ** 2, 3);
+    expect(uhaVzRd('Riegelaufnahme UHA')).toBe(2.5 * kN);
+    expect(uhaVzRd('Riegelaufnahme UHA-2')).toBe(15 * kN);
+    expect(uhaVzRd('Riegelaufnahme UHA Halb')).toBe(12.7 * kN);
+    expect(uhaVzRd('Riegelaufnahme UHA-2 Halb m. Zapf.')).toBe(12.7 * kN);
+    expect(uhaVzRd('Horizontalriegel UH 200 Plus')).toBeUndefined();
+    expect(SPIGOT_FH_RD).toBe(7.5 * kN);
   });
 });

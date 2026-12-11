@@ -1130,8 +1130,8 @@ export function designDoc(d: Design, kgMissing?: number): DesignDoc {
   for (const p of d.parts) {
     const w = deckSpan(p);
     if (!p.deck || w <= 0) continue;
-    loads.push({ id: `${p.id}.g`, name: `G ${p.id}`, case: 'G', kind: 'line', value: d.settings.g * w, at: 0.5, parts: [p.id] });
-    if (p.deck.work) loads.push({ id: `${p.id}.q`, name: `Q ${p.id}`, case: 'Q', kind: 'line', value: deckLoad(d, p) * w, at: 0.5, parts: [p.id] });
+    loads.push({ id: `${p.id}.g`, name: `G ${p.id}`, case: 'G', kind: 'line', value: d.settings.g * w, at: 0.5, parts: [p.id], decks: true });
+    if (p.deck.work) loads.push({ id: `${p.id}.q`, name: `Q ${p.id}`, case: 'Q', kind: 'line', value: deckLoad(d, p) * w, at: 0.5, parts: [p.id], decks: true });
   }
   // ballast: its weight (or the one tried for G min)
   loads.push(...ballastLoads(d, kgMissing));

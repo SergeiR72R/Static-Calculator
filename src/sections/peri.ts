@@ -7,8 +7,10 @@
  *    document ST_was_2024/00040.
  *  - RCS (2 × U200, S355): net section with bolt holes, EN 1993-1-1 6.2.10 / 6.2.9.1 (6.36),
  *    procedure after Wagenknecht, γ_M1 = 1.1, γ_M2 = 1.25, document ST_kls_2016-00106.
- *  - GT 24, VT 20 (timber formwork girders): design values of the MULTIFLEX instructions
- *    (V_Rd, M_Rd, support forces F_R,d depending on the support case, GT 24 also M at the support).
+ *  - GT 24, VT 20 (timber formwork girders): design values after DIN EN 13377, tables 1 / 2 as PERI
+ *    ForceControl takes them (Technical Handbook 5.7: V_Rd, M_Rd, support forces F_R,d depending on
+ *    the support case, GT 24 also M at the support; before: the MULTIFLEX instructions, whose end
+ *    support of VT 20 was 24 kN).
  *    I of the girders from the chords (matches the published EI with E = 11 000 N/mm²).
  *
  * PERI DI §2.1: perm F = R_d / 1.5 — with the default ULS combination 1.5·G + 1.5·Q the design
@@ -55,7 +57,7 @@ export interface Ec3Rail {
   gM2: number;
 }
 
-/** Timber formwork girder: MULTIFLEX design values (N, Nm, m) */
+/** Timber formwork girder: design values after EN 13377 as PERI ForceControl (N, Nm, m) */
 export interface GirderData {
   VRd: number;
   MRd: number;
@@ -113,19 +115,20 @@ export const PERI_PRODUCTS: PeriProduct[] = [
     Iy: 8064,
     mass: 5.9,
     shape: { type: 'girder', h: 240, b: 80, tf: 60, tw: 28 },
-    // MULTIFLEX: cases 1/2 end support, 3/4 support of continuous girders / cantilevers; 1/3 under a node, 2/4 between nodes
+    // EN 13377, table 2 (L24) as PERI ForceControl (handbook 5.7.1; k_mod = 0.9, γ_M = 1.3): end support,
+    // support of continuous girders / cantilevers; under a node, between nodes
     check: {
       method: 'girder',
       VRd: 19.5 * kN,
-      MRd: 10.5 * kNm,
+      MRd: 10.523 * kNm,
       Fend: { node: 24 * kN, between: 19.5 * kN },
-      Fint: { node: 42 * kN, between: 30 * kN },
-      Mm: { node: 10.5 * kNm, between: 6 * kNm },
+      Fint: { node: 42 * kN, between: 30.1 * kN },
+      Mm: { node: 10.523 * kNm, between: 6.023 * kNm },
       minEdge: 0.16,
     },
     // 0,90 … 6,00 m in 0,30 m steps (special lengths up to 17,85 m on request)
     lengths: range(0.9, 6.0, 0.3),
-    source: 'PERI MULTIFLEX (Beam proofs GT 24): V_Rd = 19,5 kN, M_Rd = 10,5 kNm, F_R,d = 24 / 19,5 / 42 / 30 kN, M_m,Rd = 10,5 / 6 kNm, EI = 887 kNm²',
+    source: 'DIN EN 13377, Tab. 2 (PERI ForceControl): V_Rd = 19,5 kN, M_Rd = 10,52 kNm, F_R,d = 24 / 19,5 / 42 / 30,1 kN, M_m,Rd = 10,52 / 6,02 kNm, EI = 887 kNm²',
   },
   {
     id: 'VT20K',
@@ -136,18 +139,19 @@ export const PERI_PRODUCTS: PeriProduct[] = [
     Iy: 4181,
     mass: 5.9,
     shape: { type: 'girder', h: 200, b: 80, tf: 40, tw: 27 },
-    // MULTIFLEX / EN 13377 (VT 20, VT 20K, VT 20 Alpha, Alpha 3S): F_R,d = 24 kN (support < 45 cm from the end, ≥ 15 cm), 33 kN (≥ 45 cm)
+    // EN 13377, table 1 (P20) as PERI ForceControl (handbook 5.7.1; k_mod = 0.9, γ_M = 1.3; VT 20K,
+    // VT 20 Alpha): F_R,d = 16.6 kN at an end support (support < 45 cm from the end, ≥ 15 cm), 33.1 kN else
     check: {
       method: 'girder',
-      VRd: 16.5 * kN,
-      MRd: 7.5 * kNm,
-      Fend: { node: 24 * kN, between: 24 * kN },
-      Fint: { node: 33 * kN, between: 33 * kN },
-      byEdge: { near: 24 * kN, far: 33 * kN, farFrom: 0.45 },
+      VRd: 16.6 * kN,
+      MRd: 7.546 * kNm,
+      Fend: { node: 16.6 * kN, between: 16.6 * kN },
+      Fint: { node: 33.1 * kN, between: 33.1 * kN },
+      byEdge: { near: 16.6 * kN, far: 33.1 * kN, farFrom: 0.45 },
       minEdge: 0.15,
     },
     lengths: [1.45, 1.9, 2.15, 2.45, 2.65, 2.9, 3.3, 3.6, 3.9, 4.5, 4.9, 5.9],
-    source: 'PERI MULTIFLEX (Beam proofs VT 20): V_Rd = 16,5 kN, M_Rd = 7,5 kNm, F_R,d = 24 kN (< 45 cm vom Ende) / 33 kN, EI = 460 kNm²',
+    source: 'DIN EN 13377, Tab. 1 (PERI ForceControl): V_Rd = 16,6 kN, M_Rd = 7,55 kNm, F_R,d = 16,6 kN (< 45 cm vom Ende) / 33,1 kN, EI = 460 kNm²',
   },
   {
     id: 'SRU120',

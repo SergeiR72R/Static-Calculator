@@ -127,6 +127,8 @@ export const ARTS: Record<string, Art> = {
   TUBE: { article: '026411', name: 'TUBE 1m', desc: 'Gerüstrohr 48,3x3,2mm 1m vz', layer: 'PERI_TUBE', lines: [[[0, 0, 0], [1, 0, 0]]] },
   // a scaffold anchor (wall tie) with its hook: drawn as a tube 1 m
   UWT: { article: '100669', name: 'UWT 110', desc: 'Gerüsthalter UWT 110', layer: 'PERI_TUBE', lines: [[[0, 0, 0], [1, 0, 0]]] },
+  // ledger receiver (ledger on ledger): a short piece on the carrying ledger
+  UHA: { article: '401731', name: 'UHA', desc: 'Riegelaufnahme UHA', layer: 'PERI_UP_UH', lines: [[[-0.03, 0, 0], [0.03, 0, 0]]] },
   // a tube 4,5 m drawn diagonally in plan (bracing to an anchor tube)
   TUBED: { article: '026413', name: 'TUBE 4,5m', desc: 'Gerüstrohr 48,3x3,2mm 4,5m vz', layer: 'PERI_TUBE', lines: [[[0, 0, 0], [4.4, 1.1, 0]]] },
   TUBE2: { article: '026412', name: 'TUBE 2m', desc: 'Gerüstrohr 48,3x3,2mm 2m vz', layer: 'PERI_TUBE', lines: [[[0, 0, 0], [2, 0, 0]]] },

@@ -537,5 +537,17 @@ Seit Р-073 folgen die Nachweise der Rohre, Spindeln und Riegel dem Handbuch:
 - Kupplungen (5.5): zusätzlich M / M_B,Rd einzeln.
 - Gerüsthalter UWT (5.8), Haken: √((√((2N)² + (2,9·V_y)²)/27,7 + N/82,1)² + (V_y/47,4)²) ≤ 1
   (kN, kNcm); nur N: 11,85 kN.
-- Nicht übernommen (offen, siehe decisions.md О-11, О-12): Windregel sin²α, Ständerstoß mit Lose φ0,
-  Gurte der UHV als Einzelstäbe.
+- Ständerstoß (4.15.1, seit Р-074): starr bis M_KS,Rd(N) = 77·sin(π·N/100) kNcm, dann freie Verdrehung
+  bis φ0, dann Feder C_SB = 12900 kNcm/rad. φ0 nach Tab. 34 (oberer auf unterem Stiel): auf UVB 24 / 49
+  0,0100; auf UVB 25 / 50 0,0105; UVR / UVH / UVH-2 auf UVR / UVR-2 0,0260; UVR-2 auf UVR 0,0157;
+  UVB 25 / UVB 50 / UVH 50 auf UVR / UVR-2 0,0207; UVR-2 auf UVR-2 fehlt in der Tabelle (0,0260 angesetzt).
+- Obergurt UHV (3.1, seit Р-074): N_b,Rd UHV / UHV Plus 150 / 200 / 250 / 300: 44,6 / 40,3 / 35,0 /
+  29,1 kN; UHV-2 175 / 200 / 225 / 250: 41,4 / 37,3 / 32,1 / 26,6 kN; entfällt, wenn Beläge oder
+  Querriegel halten. Gurtkraft aus dem Einzelstab: N·Flächenanteil + M / 0,11 m.
+- Riegelaufnahme (4.24): V_z,Rd UHA 2,5 kN, UHA-2 15,0 kN, UHA Halb und UHA / UHA-2 Halb mit Zapfen
+  12,7 kN. Zapfen (4.25): F_H,Rd = 7,5 kN.
+- Holzträger (5.7, DIN EN 13377): VT 20 V_Rd 16,6 kN, M_Rd 754,6 kNcm, F_R,d 16,6 kN (Ende) / 33,1 kN;
+  GT 24 V_Rd 19,5 kN, M_Rd 1052,3 kNcm (602,3 zwischen den Knoten), F_R,d 24,0 / 42,0 kN am Knoten,
+  19,5 / 30,1 kN zwischen den Knoten.
+- Nicht übernommen: Windregel sin²α (offen, decisions.md О-11); Gurte der UHV als Einzelstäbe;
+  Zug im Verbinder ULT 32 (4.40; in den Modellen ohne Gegenstand).

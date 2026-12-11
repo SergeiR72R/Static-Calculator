@@ -16,6 +16,9 @@ export interface UserLoad {
   /** position along the part from its start (the end with the smaller x, then y, then z), 0…1 */
   at: number;
   parts: string[];
+  /** the load of decks lying on the parts: the decks hold these ledgers sideways (no buckling out of
+   * the plane, as PERI ForceControl) */
+  decks?: boolean;
   /** direction: vertical downwards (default) or horizontal along x / y, then acting in the combinations
    * in that direction with their sign (as the hoist loads LC7 / LC8 of PERI ForceControl) */
   dir?: 'z' | 'x' | 'y';

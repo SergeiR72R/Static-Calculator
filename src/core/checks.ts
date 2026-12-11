@@ -229,7 +229,7 @@ export function upliftChecks(prep: Prepared, rmin: Float64Array, rmax: Float64Ar
 /**
  * PERI components, design actions of the ULS envelope against the design resistances of the
  * PERI beam proofs: SRU (three net sections + interaction), RCS (EN 1993-1-1 6.2.10, Wagenknecht),
- * GT 24 / VT 20 (MULTIFLEX: V, M, support forces by support case, GT 24 also M at the supports,
+ * GT 24 / VT 20 (EN 13377 as PERI ForceControl: V, M, support forces by support case, GT 24 also M at the supports,
  * minimum distance of the outer supports from the girder end).
  */
 export function periChecks(prep: Prepared, b: Basis, basis: 'ULS' | 'view'): PeriCheck[] {

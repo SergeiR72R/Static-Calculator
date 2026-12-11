@@ -132,6 +132,60 @@ describe('space frame', () => {
     expect(Math.abs(sectionForces(m, 0).Vz)).toBeCloseTo((q * L) / 2, 2);
   });
 
+  it('end spring with an imposed deformation: a rotation before it carries, the moment on the plateau', () => {
+    const L = 2;
+    const k = 129e3;
+    const ends = [{ k: [Infinity, Infinity, Infinity, Infinity, k, Infinity] }, undefined] as FrameModel3['members'][0]['ends'];
+    const model: FrameModel3 = { nodes: [[0, 0, 0], [L, 0, 0]], members: [{ i: 0, j: 1, sec: tube, ends }], supports: fix(0) };
+    const fr = new Frame3(model);
+    // no load: the member turns as a whole by the imposed rotation, without forces
+    const d0 = 0.01;
+    const free = fr.solve(emptyLoads3(model), [{ d0: [[0, 0, 0, 0, d0, 0], undefined] }]);
+    expect(Math.abs(free.u[8])).toBeCloseTo(d0 * L, 9);
+    expect(Math.abs(free.members[0]!.di[4])).toBeCloseTo(d0, 9);
+    expect(Math.abs(sectionForces(free.members[0]!, 0).My)).toBeLessThan(1e-3);
+    // with a tip load: bending of the cantilever, rotation of the spring M / k, and the imposed one
+    const P = 300;
+    const ld = emptyLoads3(model);
+    ld.nodal[6 + 2] = -P;
+    const plain = fr.solve(ld);
+    const withD0 = fr.solve(ld, [{ d0: [[0, 0, 0, 0, d0, 0], undefined] }]);
+    expect(Math.abs(plain.u[8])).toBeCloseTo((P * L ** 3) / (3 * tube.EIy) + ((P * L) / k) * L, 6);
+    expect(Math.abs(withD0.u[8] - plain.u[8])).toBeCloseTo(d0 * L, 9);
+    expect(sectionForces(withD0.members[0]!, 0).My).toBeCloseTo(sectionForces(plain.members[0]!, 0).My, 4);
+    // a nearly free spring with the offset −M0 / k: a hinge that carries the moment M0
+    const M0 = 200;
+    const soft = 1;
+    const sign = Math.sign(plain.members[0]!.di[4]);
+    const two: FrameModel3 = { ...model, supports: [...fix(0), { node: 1, dof: 2, k: Infinity }] };
+    const hinge = new Frame3(two).solve(ld, [{ k: [[Infinity, Infinity, Infinity, Infinity, soft, Infinity], undefined], d0: [[0, 0, 0, 0, (-sign * M0) / soft, 0], undefined] }]);
+    expect(Math.abs(sectionForces(hinge.members[0]!, 0).My)).toBeCloseTo(M0, 0);
+  });
+
+  it('coupled rotational springs of an end: stiff along a direction between the local axes, soft across', () => {
+    const L = 2;
+    const [kr, kt] = [129e3, 20e3];
+    // direction e = (1, 1)/√2 in (rotation about y, about z): K = kr·e·eᵀ + kt·(1 − e·eᵀ)
+    const kd = (kr + kt) / 2;
+    const model: FrameModel3 = { nodes: [[0, 0, 0], [L, 0, 0]], members: [{ i: 0, j: 1, sec: tube, ends: [{ k: [Infinity, Infinity, Infinity, Infinity, kd, kd] }, undefined] }], supports: fix(0) };
+    const P = 300;
+    const ld = emptyLoads3(model);
+    ld.nodal[6 + 2] = -P;
+    const r = new Frame3(model).solve(ld, [{ kyz: [(kr - kt) / 2, undefined] }]);
+    const m = r.members[0]!;
+    // the moment about y turns the spring about y and about z: K⁻¹·(M, 0)
+    const M = P * L;
+    expect(Math.abs(m.di[4])).toBeCloseTo((M / 2) * (1 / kr + 1 / kt), 8);
+    expect(Math.abs(m.di[5])).toBeCloseTo((M / 2) * (1 / kt - 1 / kr), 8);
+    expect(Math.abs(sectionForces(m, 0).My)).toBeCloseTo(M, 4);
+    expect(Math.abs(sectionForces(m, 0).Mz)).toBeLessThan(1e-4);
+    // the tip moves sideways too
+    expect(Math.abs(r.u[7])).toBeCloseTo((M / 2) * (1 / kt - 1 / kr) * L, 8);
+    // without the coupling: about y only
+    const plain = new Frame3(model).solve(ld);
+    expect(Math.abs(plain.u[7])).toBeLessThan(1e-9);
+  });
+
   it('hinged ends: simple beam', () => {
     const L = 1.5;
     const q = 2000;

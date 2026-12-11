@@ -62,6 +62,17 @@ export interface MemberState {
   active?: boolean;
   /** secant stiffness of the end springs, overrides `ends[..].k` */
   k?: [number[] | undefined, number[] | undefined];
+  /**
+   * imposed deformation of the end springs (local axes, 6 per end; member end against the node): the
+   * spring carries k·(d − d0) — a spring with play or with a force before it deforms (the tangent of a
+   * piecewise linear law with its offset)
+   */
+  d0?: [number[] | undefined, number[] | undefined];
+  /**
+   * coupling of the rotational springs about y and z of an end (k[4], k[5] with this off-diagonal
+   * term: a spring with different stiffness along and across a direction that is not a local axis)
+   */
+  kyz?: [number | undefined, number | undefined];
   /** axial force for the geometric stiffness, N (tension positive) */
   N?: number;
   /** imposed lengthening (slack already used up, lack of fit), m — truss members */
@@ -375,7 +386,7 @@ export class Frame3 {
     const tmp = new Float64Array(144);
     const kg = new Float64Array(144);
     // per member: data for the recovery of the end forces
-    const rec: ({ A: Float64Array; kel: Float64Array; S: Float64Array; p: Float64Array; T: Float64Array; q: V3; truss: boolean; ea: number; elong: number } | null)[] = [];
+    const rec: ({ A: Float64Array; kel: Float64Array; S: Float64Array; p: Float64Array; T: Float64Array; q: V3; truss: boolean; ea: number; elong: number; s0?: Float64Array; c?: [number, number] } | null)[] = [];
 
     for (let mi = 0; mi < model.members.length; mi++) {
       const m = model.members[mi];
@@ -461,21 +472,73 @@ export class Frame3 {
           // A = (S + K)⁻¹
           A = Float64Array.from(ke);
           for (let d = 0; d < 12; d++) A[d * 12 + d] += S[d];
+          // coupled rotational springs: off-diagonal terms of S at the ends
+          const cy: [number, number] | undefined = st?.kyz && (st.kyz[0] || st.kyz[1]) ? [st.kyz[0] ?? 0, st.kyz[1] ?? 0] : undefined;
+          if (cy) {
+            A[4 * 12 + 5] += cy[0];
+            A[5 * 12 + 4] += cy[0];
+            A[10 * 12 + 11] += cy[1];
+            A[11 * 12 + 10] += cy[1];
+          }
+          /** S·v for a vector of the member ends */
+          const mulS = (v: Float64Array | number[], out: Float64Array) => {
+            for (let d = 0; d < 12; d++) out[d] = S[d] * v[d];
+            if (cy) {
+              out[4] += cy[0] * v[5];
+              out[5] += cy[0] * v[4];
+              out[10] += cy[1] * v[11];
+              out[11] += cy[1] * v[10];
+            }
+            return out;
+          };
           // torsion released at both ends: keep the matrix regular
           if (S[3] === 0 && S[9] === 0) A[3 * 12 + 3] += 1e-6 * m.sec.GJ;
           if (!invert12(A)) throw new FrameError3(m.i, 0);
           // condensed: Kc = S − S·A·S ; load: pc = S·A·p
           kc = kg;
-          for (let a = 0; a < 12; a++)
-            for (let b = 0; b < 12; b++) kc[a * 12 + b] = (a === b ? S[a] : 0) - S[a] * A[a * 12 + b] * S[b];
-          const pc = new Float64Array(12);
+          if (!cy) {
+            for (let a = 0; a < 12; a++)
+              for (let b = 0; b < 12; b++) kc[a * 12 + b] = (a === b ? S[a] : 0) - S[a] * A[a * 12 + b] * S[b];
+          } else {
+            // columns of S, then S·(A·S)
+            const col = new Float64Array(12);
+            const sc = new Float64Array(12);
+            const as = new Float64Array(12);
+            const sas = new Float64Array(12);
+            for (let b = 0; b < 12; b++) {
+              col.fill(0);
+              col[b] = 1;
+              mulS(col, sc);
+              for (let a = 0; a < 12; a++) {
+                let v = 0;
+                for (let c = 0; c < 12; c++) v += A[a * 12 + c] * sc[c];
+                as[a] = v;
+              }
+              mulS(as, sas);
+              for (let a = 0; a < 12; a++) kc[a * 12 + b] = sc[a] - sas[a];
+            }
+          }
+          // imposed deformations of the springs: their forces S·d0 act on the member ends
+          let s0: Float64Array | undefined;
+          if (st?.d0 && (st.d0[0] || st.d0[1])) {
+            const d0 = new Float64Array(12);
+            for (let d = 0; d < 6; d++) {
+              d0[d] = st.d0[0]?.[d] ?? 0;
+              d0[6 + d] = st.d0[1]?.[d] ?? 0;
+            }
+            // (no offset where the spring is rigid)
+            s0 = mulS(d0, new Float64Array(12));
+          }
+          const ap = new Float64Array(12);
           for (let a = 0; a < 12; a++) {
             let v = 0;
-            for (let b = 0; b < 12; b++) v += A[a * 12 + b] * p[b];
-            pc[a] = S[a] * v;
+            for (let b = 0; b < 12; b++) v += A[a * 12 + b] * (p[b] + (s0 ? s0[b] : 0));
+            ap[a] = v;
           }
+          const pc = mulS(ap, new Float64Array(12));
+          if (s0) for (let a = 0; a < 12; a++) pc[a] -= s0[a];
           // the recovery needs the member load vector, the assembly the condensed one
-          rec.push({ A, kel: Float64Array.from(ke), S, p: Float64Array.from(p), T: Float64Array.from(T), q: ql, truss: false, ea: 0, elong: 0 });
+          rec.push({ A, kel: Float64Array.from(ke), S, p: Float64Array.from(p), T: Float64Array.from(T), q: ql, truss: false, ea: 0, elong: 0, s0, c: cy });
           p.set(pc);
         }
       }
@@ -553,7 +616,13 @@ export class Frame3 {
       if (r.A.length) {
         // member ends: ue = A·(S·ul + p)
         const rhs = new Float64Array(12);
-        for (let a = 0; a < 12; a++) rhs[a] = r.S[a] * ul[a] + r.p[a];
+        for (let a = 0; a < 12; a++) rhs[a] = r.S[a] * ul[a] + r.p[a] + (r.s0 ? r.s0[a] : 0);
+        if (r.c) {
+          rhs[4] += r.c[0] * ul[5];
+          rhs[5] += r.c[0] * ul[4];
+          rhs[10] += r.c[1] * ul[11];
+          rhs[11] += r.c[1] * ul[10];
+        }
         for (let a = 0; a < 12; a++) {
           let v = 0;
           for (let b = 0; b < 12; b++) v += r.A[a * 12 + b] * rhs[b];

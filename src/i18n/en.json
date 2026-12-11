@@ -1825,7 +1825,8 @@
       "run": "Calculate",
       "rerun": "Recalculate",
       "gmin": "Finding G min: {kg} kg…",
-      "char": "Characteristic values {done} / {total}"
+      "char": "Characteristic values {done} / {total}",
+      "plan": "Finding the place and weight of ballast: {kg} kg…"
     },
     "families": "Parts in the catalogue",
     "familiesHint": "Which series of parts the catalogue shows.",
@@ -1954,6 +1955,14 @@
       "limits": "Not included: wind and the notional horizontal load, bending of the standards and the rosette nodes, deflections, second order, sliding. The frame is taken as braced by diagonals or anchors (a standard buckles between the ledger levels), all working decks are loaded at once. Load and permissible load are characteristic (γ_F = 1.5 is in the tables).",
       "outdoor": "The section is outdoors: wind is not included here — check a free-standing scaffold with the full calculation.",
       "thrustBraced": "The braced bay with the diagonal {brace} takes them: the standards {on} and {other} get ± {dV}."
+    },
+    "ballastPlan": {
+      "title": "Where to put ballast",
+      "uplift": "{kg} kg on {part} beside the standard at x = {x}: the support lifts off",
+      "tip": "{kg} kg on {part} beside the standard at x = {x}: against overturning",
+      "hint": "Dashed green in the drawing. The weight is for each place.",
+      "apply": "Put the ballast",
+      "none": "Ballast at the supports cannot hold the section: anchors are needed."
     }
   },
   "tent": {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { byArticle, FLEX_H } from '../../designer/catalog';
-import { anchorAngle, ballastAt, ballastBase, cat, connectors, deckClass, designDoc, ends, hit, LOAD_F, loadAt, rosettes, seats, sideLines, snap, standards, tubePoint, type Candidate, type Design, type DesignBallast, type DesignLoad, type Placed } from '../../designer/design';
+import { anchorAngle, ballastAt, ballastBase, cat, connectors, deckClass, designDoc, ends, hit, LOAD_F, loadAt, rosettes, seats, sideLines, snap, standards, tubePoint, type Candidate, type BallastPlace, type Design, type DesignBallast, type DesignLoad, type Placed } from '../../designer/design';
 import { useDesigner } from '../../designer/store';
 import { useFmt } from '../hooks';
 import { DESIGN_COLOR } from './PartIcon';
@@ -150,6 +150,7 @@ export function DesignCanvas({
   shear = [],
   unstable = [],
   gmin,
+  suggested,
 }: {
   tool: Tool;
   setTool: (t: Tool) => void;
@@ -168,6 +169,8 @@ export function DesignCanvas({
   unstable?: string[];
   /** least weight found for the ballast without a weight, kg (null: none holds; undefined: not calculated) */
   gmin?: number | null;
+  /** ballast the analysis proposes: drawn as ghosts with their weight */
+  suggested?: BallastPlace[];
 }) {
   const fmt = useFmt();
   const dz = useDesigner();
@@ -368,14 +371,14 @@ export function DesignCanvas({
   const ballastLabel = (b: DesignBallast) =>
     b.kg !== undefined ? `G = ${fmt.num(b.kg, 0)} kg` : gmin === undefined ? 'G min = ?' : gmin === null ? `G min > ${fmt.num(51200, 0)} kg` : `G min = ${fmt.num(gmin, 0)} kg`;
   const loadLabel = (l: Pick<DesignLoad, 'F' | 'case'>) => `${l.case} = ${fmt.q(Math.abs(l.F), 'force', 1)}`;
-  const ballastMark = (b: DesignBallast, z0: number, label: string, on = false, ghost = false) => {
+  const ballastMark = (b: DesignBallast, z0: number, label: string, on = false, ghost = false, testId?: string) => {
     const x0 = X(b.x - b.w / 2);
     const y0 = Y(z0 + BALLAST_H);
     const w = b.w * v.s;
     const h = BALLAST_H * v.s;
     const color = ghost ? '#16a34a' : on ? '#d946ef' : BALLAST_COLOR;
     return (
-      <g key={b.id || 'ghost'} data-testid={ghost ? 'designer-ballast-ghost' : `designer-ballast-${b.id}`} opacity={ghost ? 0.75 : 1}>
+      <g key={b.id || 'ghost'} data-testid={testId ?? (ghost ? 'designer-ballast-ghost' : `designer-ballast-${b.id}`)} opacity={ghost ? 0.75 : 1}>
         <rect x={x0} y={y0} width={w} height={h} fill={color} fillOpacity={0.12} stroke={color} strokeWidth={on ? 2.5 : 1.5} strokeDasharray={ghost ? '6 3' : undefined} />
         <text x={x0 + w / 2} y={y0 + h / 2 + 4} textAnchor="middle" className="text-[10px] font-semibold" fill={color} stroke="#fff" strokeWidth={2.5} paintOrder="stroke" data-testid={ghost ? undefined : `designer-ballast-label-${b.id}`}>
           {label}
@@ -607,6 +610,7 @@ export function DesignCanvas({
         })}
         {/* ballast on its ledger or bracket: its weight, or G min (to be calculated / found) */}
         {(d.ballast ?? []).map((b) => ballastMark(b, ballastBase(d, b), ballastLabel(b), selected.includes(b.id) || selected.includes(b.part)))}
+        {(suggested ?? []).map((b, i) => ballastMark({ ...b, id: `plan${i}` }, ballastBase(d, { ...b, id: '' }), `+ ${fmt.num(b.kg, 0)} kg`, false, true, `designer-ballast-suggest-${i}`))}
         {ballastGhost && ballastMark({ ...ballastGhost, id: '' }, ballastBase(d, { ...ballastGhost, id: '' }), 'G', false, true)}
         {/* point loads set by hand: an arrow onto their point, their force */}
         {(d.loads ?? []).map((l) => (

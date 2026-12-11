@@ -775,6 +775,42 @@ function fitBallast([a, b]: [number, number], x: number, w: number) {
   return { x: r3(Math.min(Math.max(x, a + ww / 2), b - ww / 2)), w: ww };
 }
 
+/** a ballast proposed by the analysis: where it lies and its weight */
+export type BallastPlace = Omit<DesignBallast, 'id' | 'kg'> & {
+  kg: number;
+  /** the standard it is to hold down (x of its axis) */
+  at: number;
+  /** why: a support lifts off (uplift), the section overturns (tip) */
+  why: 'uplift' | 'tip';
+};
+
+/**
+ * A ballast beside a standard: on the lowest ledger or bracket ending at it (its axis at `x`), as near
+ * to the standard as it fits; of two at the same level the one on the side away from `away`. `share`:
+ * the part of its weight the standard gets (the ledger a single span, the bracket all of it).
+ */
+export function ballastBeside(d: Design, x: number, away?: number, w = BALLAST_W): (Omit<DesignBallast, 'id' | 'kg'> & { share: number }) | null {
+  const c: { p: Placed; z: number; span: [number, number]; side: number }[] = [];
+  for (const p of d.parts) {
+    const span = carrierSpan(p);
+    if (!span) continue;
+    const k = cat(p).kind;
+    const at = k === 'bracket' ? Math.abs(p.x - x) <= 0.05 : Math.abs(span[0] - x) <= 0.05 || Math.abs(span[1] - x) <= 0.05;
+    if (!at) continue;
+    c.push({ p, z: ends(p)[1], span, side: Math.sign((span[0] + span[1]) / 2 - x) });
+  }
+  if (!c.length) return null;
+  const want = away === undefined ? 0 : Math.sign(x - away);
+  c.sort((a, b) => a.z - b.z || (want ? (b.side === want ? 1 : 0) - (a.side === want ? 1 : 0) : 0) || b.span[1] - b.span[0] - (a.span[1] - a.span[0]));
+  const best = c[0];
+  const [a, b] = best.span;
+  const near0 = Math.abs(a - x) <= Math.abs(b - x);
+  const fit = fitBallast(best.span, near0 ? a : b, w);
+  const L = b - a;
+  const share = cat(best.p).kind === 'bracket' || L <= 1e-9 ? 1 : Math.min(Math.max(1 - Math.abs(fit.x - x) / L, 0), 1);
+  return { part: best.p.id, ...fit, share };
+}
+
 /** a ballast moved or resized, still lying on its part */
 export function fitBallastOn(d: Design, b: DesignBallast): DesignBallast {
   const p = d.parts.find((q) => q.id === b.part);
@@ -842,6 +878,48 @@ export async function leastBallast(ok: (kg: number) => Promise<boolean>, step = 
     else lo = mid;
   }
   return hi;
+}
+
+/** what of an analysis the ballast search reads */
+export interface BallastRun {
+  checks: { check: string; eta: number; part: string }[];
+  bases: { part: string; Vmax: number; lifted?: boolean }[];
+}
+
+/**
+ * Where ballast holds the section down in the frame analysis, and how much: ballast is put beside each
+ * support that lifts off (or would have to be held down), the least weight on each is searched as G min
+ * (the same on each); supports that lift with that ballast still get one too (up to three rounds).
+ * null: no ledger or bracket there, or no weight up to the limit holds it.
+ */
+export async function planBallast(d: Design, r: BallastRun, solve: (d: Design, kg: number) => Promise<BallastRun>): Promise<BallastPlace[] | null> {
+  const xOf = (id: string) => d.parts.find((p) => p.id === id)?.x;
+  const lifting = (q: BallastRun) => {
+    const ids = new Set([...q.bases.filter((b) => b.lifted).map((b) => b.part), ...q.checks.filter((c) => c.check === 'uplift' && c.eta > 1 && q.bases.some((b) => b.part === c.part)).map((c) => c.part)]);
+    return [...ids].map(xOf).filter((x): x is number => x !== undefined);
+  };
+  const heavy = r.bases.reduce<BallastRun['bases'][number] | undefined>((a, b) => (!a || b.Vmax > a.Vmax ? b : a), undefined);
+  const away = heavy ? xOf(heavy.part) : undefined;
+  const at: number[] = [];
+  const addAt = (xs: number[]) => {
+    let n = 0;
+    for (const x of xs)
+      if (!at.some((q) => Math.abs(q - x) < 0.02)) {
+        at.push(x);
+        n++;
+      }
+    return n;
+  };
+  if (!addAt(lifting(r))) return null;
+  for (let round = 0; round < 3; round++) {
+    const places = at.map((x) => ({ x, p: ballastBeside(d, x, away) })).filter((q) => q.p);
+    if (!places.length) return null;
+    const d2: Design = { ...d, ballast: [...(d.ballast ?? []), ...places.map((q, i) => ({ id: `plan${i + 1}`, part: q.p!.part, x: q.p!.x, w: q.p!.w }))] };
+    const kg = await leastBallast(async (k) => ballastHolds(await solve(d2, k)));
+    if (kg !== null) return kg > 0 ? places.map((q) => ({ part: q.p!.part, x: q.p!.x, w: q.p!.w, kg, at: q.x, why: 'uplift' as const })) : [];
+    if (!addAt(lifting(await solve(d2, 51200)))) return null;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------- point loads

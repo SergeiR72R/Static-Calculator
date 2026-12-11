@@ -5,7 +5,7 @@ import { buildScaffoldModel } from '../scaffold/model';
 import { analyzeScaffoldModel, DEFAULT_ANALYSIS } from '../scaffold/analysis';
 import { ledgerZulQ } from '../scaffold/upflex';
 import { CATALOG, DEFAULT_FAMILIES, FAMILIES } from './catalog';
-import { anchorAngle, ballastAt, ballastHolds, ballastLoads, deckSpan, leastBallast, designBom, designDoc, designIssues, emptyDesign, exampleDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, WORK_WIND, newDeck, withSides, type Design, type Placed } from './design';
+import { anchorAngle, ballastAt, ballastHolds, ballastLoads, deckSpan, leastBallast, planBallast, designBom, designDoc, designIssues, emptyDesign, exampleDesign, hangingStandards, orphanClamps, horizontalLoads, maxLoadClass, rosettes, snap, tubePoint, WORK_WIND, newDeck, withSides, type Design, type Placed } from './design';
 
 const art = (name: string) => CATALOG.find((c) => c.name === name)!;
 let n = 0;
@@ -915,4 +915,65 @@ describe('designer: section of a PERI UP scaffold', () => {
     expect(bom.find((r) => r.article === '100009')).toMatchObject({ count: 4, kg: 10 });
     expect(bom.find((r) => r.article === '114629')?.count).toBe(3);
   });
+});
+
+describe('designer: where the analysis puts ballast', () => {
+  const deck = (width: number, work: boolean, cls = 3, sides?: 1) => ({ width, width2: width, work, cls, ...(sides ? { sides } : {}) });
+  /** a section drawn by a user: a bay of 2.0 m (class 6) hanging on a strut beside a braced bay */
+  const section = (): Design => ({
+    name: '',
+    parts: [
+      { id: 'J1', article: '100411', x: 0, z: 0, ext: 0.2 }, { id: 'B1', article: '100014', x: 0, z: 0.2 },
+      { id: 'J3', article: '100411', x: 2.5, z: 0, ext: 0.2 }, { id: 'B3', article: '100014', x: 2.5, z: 0.2 }, { id: 'S3', article: '132234', x: 2.5, z: 0.44 },
+      { id: 'J4', article: '100411', x: 5, z: 0, ext: 0.2 }, { id: 'B4', article: '100014', x: 5, z: 0.2 }, { id: 'S4', article: '132234', x: 5, z: 0.44 },
+      { id: 'SP', article: '130681', x: 1, z: 0.32 }, { id: 'S2', article: '132234', x: 1, z: 0.44 },
+      { id: 'S5', article: '132229', x: 7, z: 0.94 },
+      { id: 'UHV', article: '137030', x: 0, z: 0.32, deck: deck(3, true) },
+      { id: 'LTL', article: '132010', x: 1, z: 2.32, deck: deck(2.5, true) },
+      { id: 'LTM', article: '132025', x: 2.5, z: 2.32, deck: deck(3, false) },
+      { id: 'LBM', article: '132025', x: 2.5, z: 0.32, deck: deck(3, false) },
+      { id: 'LTR', article: '132016', x: 5, z: 2.32, deck: deck(3, true, 6, 1) },
+      { id: 'DM', article: '133454', x: 2.5, z: 0.32, dir: 1 },
+      { id: 'DR', article: '133445', x: 5, z: 0.32, dir: 1 },
+    ],
+    anchors: [],
+    ballast: [],
+    loads: [],
+    settings: { loadClass: 3, g: 300, field: 2.5, outdoor: false, qMax: 0, secured: true },
+  });
+
+  it('beside each support that lifts, the least weight; a support lifting with it gets one too', async () => {
+    const d = section();
+    // stand-in analysis: J3 lifts without ballast beside it or below 400 kg; once it is held J1 lifts,
+    // without ballast beside it or below 600 kg
+    const runOf = (dd: Design, kg: number) => {
+      const xs = (dd.ballast ?? []).map((b) => b.x);
+      const j3 = !xs.some((x) => x > 1) || kg < 400;
+      const j1 = !xs.some((x) => x < 1) || kg < 600;
+      return { checks: [], bases: ['J1', 'J3', 'J4'].map((p) => ({ part: p, Vmax: p === 'J4' ? 30e3 : 10e3, lifted: p === 'J3' ? j3 : p === 'J1' ? j1 && !j3 : false })) };
+    };
+    const plan = await planBallast(d, runOf(d, 0), async (dd, kg) => runOf(dd, kg));
+    // (first J3 alone: J1 lifts even with 51200 kg there, so J1 is added)
+    expect(plan!.map((b) => [b.part, b.x, b.at, b.kg])).toEqual([
+      ['UHV', 2.1, 2.5, 600],
+      ['UHV', 0.4, 0, 600],
+    ]);
+    // nothing lifts: no plan
+    expect(await planBallast(d, { checks: [], bases: [{ part: 'J1', Vmax: 1 }] }, async (dd, kg) => runOf(dd, kg))).toBeNull();
+  });
+
+  it('the frame analysis of the section: its supports lift; with the ballast found they hold', async () => {
+    const d = section();
+    const solve = async (dd: Design, kg?: number) => {
+      const opt = { ...DEFAULT_ANALYSIS, p: 0, loadClass: maxLoadClass(dd), outdoor: false, qWork: 0, qMax: 0, dhb: 0, dhbLoad: 0, dirs: ['x' as const], calm: true, gFavW: true };
+      const { doc, loads, fixings, hanging, bolted } = designDoc(dd, kg);
+      return analyzeScaffoldModel(buildScaffoldModel(analyzeScaffold(doc, { tol: 0.02 }), loads, [], { fixings, plane: true, planLoads: false, capByArticle: true, hanging, bolted }), opt);
+    };
+    const r = await solve(d);
+    expect(ballastHolds(r)).toBe(false);
+    const plan = (await planBallast(d, r, solve))!;
+    expect(plan.length).toBeGreaterThan(0);
+    expect(plan.every((b) => b.part === 'UHV' && b.kg > 0 && b.kg < 1000)).toBe(true);
+    expect(ballastHolds(await solve({ ...d, ballast: plan.map((b, i) => ({ id: `B${i + 1}`, part: b.part, x: b.x, w: b.w, kg: b.kg })) }))).toBe(true);
+  }, 60000);
 });

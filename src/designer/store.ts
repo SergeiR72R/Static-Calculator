@@ -7,7 +7,7 @@ import { storage } from '../state/persist';
 import type { ScaffoldResult } from '../scaffold/analysis';
 import type { ModelNote } from '../scaffold/model';
 import { DEFAULT_FAMILIES, FAMILIES } from './catalog';
-import { DEFAULT_SETTINGS, emptyDesign, withSides, fitBallastOn, orphanClamps, type Design, type DesignAnchor, type DesignBallast, type DesignLoad, type DesignSettings, type Placed } from './design';
+import { DEFAULT_SETTINGS, emptyDesign, withSides, fitBallastOn, orphanClamps, type Design, type DesignAnchor, type BallastPlace, type DesignBallast, type DesignLoad, type DesignSettings, type Placed } from './design';
 
 const KEY = 'balken.designer';
 const FAM_KEY = 'balken.designer.families';
@@ -49,6 +49,9 @@ export interface DesignRun {
    * needed), null when no weight up to the limit holds the section; the result is with this weight
    */
   gmin?: number | null;
+  /** the section needs holding down and has no ballast to be found: where a ballast holds it and the
+   * least weight (the same on each), null: no place found or no weight holds it */
+  ballastPlan?: BallastPlace[] | null;
   /** the same section with the characteristic values (γ = 1.0), calculated when they are shown */
   charResult?: ScaffoldResult;
   /** ULS Flex girders checked in the beam calculator: utilisation and parts */
@@ -83,6 +86,8 @@ interface DesignerState {
   /** a ballast on a ledger or bracket; its id */
   addBallast: (b: Omit<DesignBallast, 'id'>) => string;
   updateBallast: (id: string, patch: Partial<DesignBallast>) => void;
+  /** several ballasts at once (one step to undo) */
+  addBallasts: (list: Omit<DesignBallast, 'id'>[]) => void;
   /** a point load on a part (P1, P2 …); its id */
   addLoad: (l: Omit<DesignLoad, 'id'>) => string;
   updateLoad: (id: string, patch: Partial<DesignLoad>) => void;
@@ -278,6 +283,12 @@ export const useDesigner = create<DesignerState>()((set, get) => ({
     get().edit((d) => ({ ...d, ballast: [...(d.ballast ?? []), fitBallastOn(d, { ...b, id })] }));
     return id;
   },
+  addBallasts: (list) =>
+    get().edit((d) => {
+      const out = [...(d.ballast ?? [])];
+      for (const b of list) out.push(fitBallastOn(d, { ...b, id: nextId(out.map((x) => x.id), 'B') }));
+      return { ...d, ballast: out };
+    }),
   updateBallast: (id, patch) => get().edit((d) => ({ ...d, ballast: (d.ballast ?? []).map((b) => (b.id === id ? fitBallastOn(d, { ...b, ...patch }) : b)) })),
   addLoad: (l) => {
     const id = nextId(

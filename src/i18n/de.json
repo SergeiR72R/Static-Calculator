@@ -1825,7 +1825,8 @@
       "run": "Berechnen",
       "rerun": "Neu berechnen",
       "gmin": "G min wird ermittelt: {kg} kg…",
-      "char": "Charakteristische Werte {done} / {total}"
+      "char": "Charakteristische Werte {done} / {total}",
+      "plan": "Ort und Gewicht des Ballasts: {kg} kg…"
     },
     "families": "Teile im Katalog",
     "familiesHint": "Welche Teilereihen der Katalog zeigt.",
@@ -1954,6 +1955,14 @@
       "limits": "Nicht erfasst: Wind und die Ersatzhorizontallast, Biegung der Stiele und die Rosettenknoten, Durchbiegungen, Theorie II. Ordnung, Gleiten. Der Rahmen gilt als durch Diagonalen oder Anker ausgesteift (ein Stiel knickt zwischen den Riegelebenen), alle Arbeitsbeläge sind gleichzeitig belastet. Last und zulässige Last sind charakteristisch (γ_F = 1,5 steckt in den Tabellen).",
       "outdoor": "Der Schnitt steht im Freien: Wind ist hier nicht erfasst — ein frei stehendes Gerüst mit der vollständigen Berechnung prüfen.",
       "thrustBraced": "Das ausgesteifte Feld mit der Diagonale {brace} nimmt sie auf: die Stiele {on} und {other} erhalten ± {dV}."
+    },
+    "ballastPlan": {
+      "title": "Wo Ballast nötig ist",
+      "uplift": "{kg} kg auf {part} am Stiel x = {x}: das Auflager hebt ab",
+      "tip": "{kg} kg auf {part} am Stiel x = {x}: gegen Kippen",
+      "hint": "In der Zeichnung grün gestrichelt. Das Gewicht gilt je Stelle.",
+      "apply": "Ballast setzen",
+      "none": "Ballast an den Auflagern hält den Schnitt nicht: Anker sind nötig."
     }
   },
   "tent": {

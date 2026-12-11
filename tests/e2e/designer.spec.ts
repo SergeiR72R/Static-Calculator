@@ -479,7 +479,12 @@ test('designer: the simple check with the tables — loads against permissible l
   // it overturns about the right support: what would hold it
   await expect(res).toHaveAttribute('data-stability', 'fails');
   await expect(page.getByTestId('simple-tip-right')).toBeVisible();
-  await expect(page.getByTestId('simple-suggest')).toContainText('kg');
+  await expect(page.getByTestId('simple-suggest')).toBeVisible();
+  // where ballast holds it: in the result and on the drawing
+  await expect(page.getByTestId('designer-ballast-plan')).toBeVisible();
+  await expect(page.getByTestId('designer-ballast-plan-item')).toHaveCount(1);
+  await expect(page.getByTestId('designer-ballast-plan-item')).toContainText('kg');
+  await expect(page.getByTestId('designer-ballast-suggest-0')).toBeVisible();
   await expect(page.getByTestId('simple-thrust-G1')).toContainText('4,32');
   // a ballast on the bottom ledger: its least weight at once
   await page.getByTestId('designer-canvas').scrollIntoViewIfNeeded();
@@ -511,4 +516,35 @@ test('designer: the simple check with the tables — loads against permissible l
   await expect(page.getByTestId('simple-result')).toHaveCount(0);
   await expect(page.getByTestId('designer-run')).toBeVisible();
   await expect(page.getByTestId('help-designer-method')).toBeVisible();
+});
+
+test('designer: the analysis shows where ballast holds the section and puts it on a button — in both methods', async ({ page }) => {
+  test.setTimeout(120_000);
+  // a bay of 2.0 m with a bracket of 1.5 m on a UBK-2 (class 5 on it), indoors, no anchors: it overturns
+  const design = {"name":"","parts":[{"article":"100411","x":0,"z":0,"ext":0.2,"id":"D1"},{"article":"100014","x":0,"z":0.2,"id":"D2"},{"article":"132234","x":0,"z":0.44,"id":"D3"},{"article":"132234","x":0,"z":2.44,"id":"D4"},{"article":"100411","x":2,"z":0,"ext":0.2,"id":"D5"},{"article":"100014","x":2,"z":0.2,"id":"D6"},{"article":"132234","x":2,"z":0.44,"id":"D7"},{"article":"132234","x":2,"z":2.44,"id":"D8"},{"article":"137025","x":0,"z":0.32,"id":"D9"},{"article":"137025","x":0,"z":2.32,"deck":{"width":2.5,"width2":3,"sides":2,"work":false,"cls":3},"id":"D10"},{"article":"137025","x":0,"z":4.32,"deck":{"width":2.5,"width2":3,"sides":2,"work":true,"cls":3},"id":"D11"},{"id":"R1","article":"132239","x":3.5,"z":1.94},{"article":"137020","x":2,"z":2.32,"id":"D13"},{"article":"137020","x":2,"z":4.32,"deck":{"width":2.5,"width2":3,"sides":2,"work":true,"cls":5},"id":"D14"},{"id":"G1","article":"133436","x":3.5,"z":2.32,"dir":-1}],"anchors":[],"ballast":[],"loads":[],"settings":{"loadClass":3,"g":300,"field":2.5,"outdoor":false,"qMax":0,"secured":true}};
+  await page.addInitScript((d) => localStorage.setItem('balken.designer', d), JSON.stringify(design));
+  await page.goto('/');
+  await page.getByTestId('mode-designer').click();
+  // the frame analysis: the supports lift — the ballast is searched beside them
+  await page.getByTestId('designer-run').click();
+  const plan = page.getByTestId('designer-ballast-plan');
+  await expect(plan).toBeVisible({ timeout: 90_000 });
+  const item = page.getByTestId('designer-ballast-plan-item').first();
+  const kg = Number(await item.getAttribute('data-kg'));
+  expect(kg).toBeGreaterThan(0);
+  await expect(page.getByTestId('designer-ballast-suggest-0')).toBeVisible();
+  // put: the ballast is in the section with its weight; calculated again it holds
+  const n = await page.getByTestId('designer-ballast-plan-item').count();
+  await page.getByTestId('designer-ballast-plan-apply').click();
+  await expect(page.getByTestId('designer-ballast-label-B1')).toHaveText(/^G = [\d\s\u00a0\u202f]+ kg$/);
+  expect(Number((await page.getByTestId('designer-ballast-label-B1').textContent())!.replace(/\D/g, ''))).toBe(kg);
+  await expect(page.locator('[data-testid^="designer-ballast-label-B"]')).toHaveCount(n);
+  await expect(plan).toHaveCount(0);
+  await page.getByTestId('designer-run').click();
+  await expect(page.getByTestId('designer-run')).toBeEnabled({ timeout: 90_000 });
+  await expect(page.getByTestId('scaffold-verdict')).toHaveAttribute('data-stale', '0');
+  await expect(plan).toHaveCount(0);
+  // the simple check with that ballast: it stands, nothing more to put
+  await page.getByTestId('designer-method-simple').click();
+  await expect(page.getByTestId('simple-result')).not.toHaveAttribute('data-stability', 'fails');
 });

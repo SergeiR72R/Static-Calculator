@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CATALOG, DEFAULT_FAMILIES, DESIGN_KINDS, FAMILIES, byArticle, type DesignKind } from '../../designer/catalog';
-import { ANCHOR_ANGLES, WORK_WIND, anchorAngle, loadMoved, loadPartLength, loadPos, newDeck, type Design, ballastHolds, ballastToFind, cat, deckClass, deckSpan, designBom, designDoc, designIssues, exampleDesign, leastBallast, maxLoadClass, standards, type Placed } from '../../designer/design';
+import { ANCHOR_ANGLES, WORK_WIND, anchorAngle, loadMoved, loadPartLength, loadPos, newDeck, type Design, ballastHolds, ballastToFind, cat, deckClass, deckSpan, designBom, designDoc, designIssues, exampleDesign, leastBallast, maxLoadClass, planBallast, standards, type BallastPlace, type Placed } from '../../designer/design';
 import { useDesigner } from '../../designer/store';
 import { LOAD_CLASSES } from '../../scaffold/catalog';
 import { analyzeScaffold } from '../../scaffold/structure';
@@ -483,6 +483,43 @@ async function analyseDesign(d: Design, kg: number | undefined, characteristic: 
   return { result, notes: model.notes, girders: girders.map((g) => ({ key: g.key, name: g.name, eta: g.eta, parts: g.parts })) };
 }
 
+/** the ballast an analysis proposes: where, how much, and a button that puts it into the section */
+function BallastPlanBlock({ plan, onSelect }: { plan: BallastPlace[] | null | undefined; onSelect: (ids: string[]) => void }) {
+  const fmt = useFmt();
+  const dz = useDesigner();
+  if (plan === undefined || (plan && !plan.length)) return null;
+  const name = (id: string) => {
+    const p = dz.design.parts.find((q) => q.id === id);
+    return p ? `${id} ${byArticle.get(p.article)?.name ?? ''}`.trim() : id;
+  };
+  return (
+    <section className="mt-3 rounded-md border border-emerald-300 bg-emerald-50/60 p-2 text-xs dark:border-emerald-800 dark:bg-emerald-950/30" data-testid="designer-ballast-plan">
+      <h4 className="mb-1 font-semibold">{fmt.t('designer.ballastPlan.title')}</h4>
+      {plan === null ? (
+        <p data-testid="designer-ballast-plan-none">{fmt.t('designer.ballastPlan.none')}</p>
+      ) : (
+        <>
+          <ul className="space-y-0.5">
+            {plan.map((b, i) => (
+              <li key={i}>
+                <button type="button" className="text-start" onClick={() => onSelect([b.part])} data-testid="designer-ballast-plan-item" data-kg={b.kg} data-part={b.part}>
+                  {fmt.t(`designer.ballastPlan.${b.why}`, { kg: fmt.num(b.kg, 0), part: name(b.part), x: fmt.q(b.at, 'length', 2) })}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-500">{fmt.t('designer.ballastPlan.hint')}</span>
+            <Button size="sm" variant="primary" onClick={() => dz.addBallasts(plan.map((b) => ({ part: b.part, x: b.x, w: b.w, kg: b.kg })))} data-testid="designer-ballast-plan-apply">
+              {fmt.t('designer.ballastPlan.apply')}
+            </Button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function DesignerApp() {
   const fmt = useFmt();
   const dz = useDesigner();
@@ -513,9 +550,14 @@ export default function DesignerApp() {
         });
       }
       const { result, notes, girders } = await solve(gmin ?? undefined, (pr) => fmt.t('designer.calc.progress', { done: pr.done, total: pr.total }));
+      // it needs holding down and has no ballast to find: where ballast holds it and how much
+      const ballastPlan =
+        !ballastToFind(d).length && !ballastHolds(result)
+          ? await planBallast(d, result, async (d2, kg) => (await analyseDesign(d2, kg, false, () => setBusy(fmt.t('designer.calc.plan', { kg: fmt.num(kg, 0) })))).result)
+          : undefined;
       // the characteristic values too, when they are shown
       const charResult = dz.view.values === 'char' ? (await analyseDesign(d, gmin ?? undefined, true, (pr) => setBusy(fmt.t('designer.calc.char', { done: pr.done, total: pr.total })))).result : undefined;
-      dz.setRun({ result, notes, design: d, ...(girders.length ? { girders } : {}), ...(gmin !== undefined ? { gmin } : {}), ...(charResult ? { charResult } : {}) });
+      dz.setRun({ result, notes, design: d, ...(ballastPlan !== undefined ? { ballastPlan } : {}), ...(girders.length ? { girders } : {}), ...(gmin !== undefined ? { gmin } : {}), ...(charResult ? { charResult } : {}) });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -703,9 +745,9 @@ export default function DesignerApp() {
             {dz.view.values === 'char' && <span className="pb-1.5 text-[11px] text-slate-500">{fmt.t('designer.values.note')}</span>}
           </div>
           {simple ? (
-            <DesignCanvas tool={tool} setTool={setTool} selected={selected} setSelected={setSelected} eta={sr ? sr.eta : null} reactions={simpleReactions} anchorForces={sr && view.reactions ? sr.anchors : undefined} gmin={sr ? sr.stability.gmin : undefined} />
+            <DesignCanvas tool={tool} setTool={setTool} selected={selected} setSelected={setSelected} eta={sr ? sr.eta : null} reactions={simpleReactions} anchorForces={sr && view.reactions ? sr.anchors : undefined} gmin={sr ? sr.stability.gmin : undefined} suggested={sr?.ballastPlan} />
           ) : (
-            <DesignCanvas tool={tool} setTool={setTool} selected={selected} setSelected={setSelected} eta={eta} points={points} reactions={reactions} anchorForces={anchorForces} shear={shear} unstable={unstable} gmin={fresh ? fresh.gmin : undefined} />
+            <DesignCanvas tool={tool} setTool={setTool} selected={selected} setSelected={setSelected} eta={eta} points={points} reactions={reactions} anchorForces={anchorForces} shear={shear} unstable={unstable} gmin={fresh ? fresh.gmin : undefined} suggested={fresh?.ballastPlan ?? undefined} />
           )}
           {(simple ? sr : eta) && (
             <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
@@ -733,6 +775,7 @@ export default function DesignerApp() {
           {!simple && error && <p className="mb-2 text-xs text-red-600">{error}</p>}
           {simple && sr && <SimplePanel d={d} r={sr} selected={selected} onSelect={setSelected} />}
           {!simple && <VerdictPanel a={assessment} done={!!run} stale={stale} selected={selected} onSelect={setSelected} />}
+          <BallastPlanBlock plan={simple ? sr?.ballastPlan : fresh?.ballastPlan} onSelect={setSelected} />
           {!simple && checks.length > 0 && (
             <details className="mt-3" data-testid="designer-checks">
               <summary className="cursor-pointer text-xs font-semibold text-accent-700 dark:text-accent-300">{fmt.t('designer.checks', { n: checks.length })}</summary>

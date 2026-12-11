@@ -12,7 +12,7 @@
  */
 import { findFlexConfig, standardBuckling } from '../core/latticePeri';
 import { COUPLER, JACK_CHECK, UBK_HEAD, bracketZul, coupledTubeZul, ledgerZul, ubkData, ublData } from '../scaffold/upflex';
-import { GRAVITY, BALLAST_STEP, anchorAngle, cat, connectors, deckLoad, deckSpan, ends, flexGirders, seats, standards, type Design, type Placed } from './design';
+import { GRAVITY, BALLAST_STEP, anchorAngle, ballastBeside, type BallastPlace, cat, connectors, deckLoad, deckSpan, ends, flexGirders, seats, standards, type Design, type Placed } from './design';
 import { FLEX_H } from './catalog';
 
 const kN = 1e3;
@@ -135,6 +135,8 @@ export interface SimpleResult {
   sumG: number;
   sumQ: number;
   maxEta: number;
+  /** where ballast holds the section down (uplift of a support, overturning) and how much */
+  ballastPlan: BallastPlace[];
 }
 
 export interface SimpleOptions {
@@ -854,6 +856,38 @@ export function simpleCheck(d: Design, opt: SimpleOptions = {}): SimpleResult {
     const kgNeed = over > hold ? Math.ceil((over - hold) / (TIP_GAMMA.hold * GRAVITY) / BALLAST_STEP - 1e-9) * BALLAST_STEP : 0;
     checks.push({ part: v.id, check: 'uplift', sym: 'V', load: over, zul: hold, eta: over / Math.max(hold, 1), note: kgNeed > 0 ? 'upliftKg' : 'uplift', ...(kgNeed > 0 ? { params: { kg: kgNeed } } : {}) });
   }
+  // ---- where to put ballast: on each support that lifts, then against overturning at the far support
+  const ballastPlan: BallastPlace[] = [];
+  for (const c of checks) {
+    const kgNeed = c.check === 'uplift' ? (c.params?.kg as number | undefined) : undefined;
+    if (!kgNeed) continue;
+    const v = vert.get(c.part)!;
+    const br = braces.find((q) => stack(v.id).some((w) => w.id === q.onN));
+    const pl = ballastBeside(d, v.x, br ? vert.get(br.onF)!.x : undefined);
+    if (!pl) continue;
+    ballastPlan.push({ part: pl.part, x: pl.x, w: pl.w, kg: Math.ceil((c.load - c.zul) / (TIP_GAMMA.hold * GRAVITY * Math.max(pl.share, 0.05)) / BALLAST_STEP - 1e-9) * BALLAST_STEP, at: v.x, why: 'uplift' });
+  }
+  if (!horizontalAnchors.length && edges.length) {
+    const short = tips.map((t) => {
+      const e = edges.find((q) => q.side === t.side)!;
+      let { over, hold } = t;
+      for (const b of ballastPlan) {
+        const M = b.kg * GRAVITY * (b.x - e.x) * e.dir;
+        if (M > 0) over += TIP_GAMMA.over * M;
+        else hold += TIP_GAMMA.hold * -M;
+      }
+      return { e, lack: over - hold };
+    });
+    const w = short.reduce((a, b) => (b.lack > a.lack ? b : a));
+    if (w.lack > 1e-6) {
+      const far = edges.find((q) => q !== w.e)!;
+      const pl = far ? ballastBeside(d, far.x, w.e.x) : null;
+      const lever = pl ? Math.abs(pl.x - w.e.x) : 0;
+      if (pl && lever > 0.05) {
+        ballastPlan.push({ part: pl.part, x: pl.x, w: pl.w, kg: Math.ceil(w.lack / (TIP_GAMMA.hold * GRAVITY * lever) / BALLAST_STEP - 1e-9) * BALLAST_STEP, at: far.x, why: 'tip' });
+      }
+    }
+  }
   // diagonals and tubes the simple check gives no force (bracing: no wind here)
   const idle = d.parts.filter((p) => ['diagonal', 'ubl', 'tube'].includes(kindOf(p) ?? '') && !carried.has(p.id) && !braceN.has(p.id)).map((p) => p.id);
   if (idle.length) issue('idle', ...idle);
@@ -879,5 +913,6 @@ export function simpleCheck(d: Design, opt: SimpleOptions = {}): SimpleResult {
     sumG: total.G,
     sumQ: total.Q,
     maxEta: checks.length ? checks[0].eta : 0,
+    ballastPlan,
   };
 }

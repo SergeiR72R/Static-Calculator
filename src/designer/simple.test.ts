@@ -124,6 +124,13 @@ describe('designer: the simple check with the tables of PERI', () => {
     expect(free.stability.state).toBe('fails');
     expect(free.stability.missing / 1e3).toBeCloseTo(17.82, 2);
     expect(free.stability.suggest).toMatchObject({ ballastX: 0, ballastKg: 1010 });
+    // where to put it: on the bottom ledger beside the far support, as near to it as it fits
+    expect(free.ballastPlan).toHaveLength(1);
+    expect(free.ballastPlan[0]).toMatchObject({ part: lo.id, x: 0.4, w: 0.8, at: 0, why: 'tip' });
+    // put there it holds the section
+    const put = simpleCheck({ ...d, ballast: free.ballastPlan.map((b, i) => ({ id: `B${i + 1}`, part: b.part, x: b.x, w: b.w, kg: b.kg })) }, { selfWeight: false });
+    expect(put.stability.state).toBe('ballast');
+    expect(put.ballastPlan).toEqual([]);
     // ballast on the bottom ledger: G min by hand 1855 kg at the lever 1.0 m, 3700 kg at 0.5 m
     for (const [x, hand] of [[1, 1855], [1.5, 3700]]) {
       d.ballast = [{ id: 'B1', part: lo.id, x, w: 0.8 }];
@@ -368,6 +375,16 @@ describe('designer: the simple check with the tables of PERI', () => {
     expect(base(r, 2.5)).toBeCloseTo(8.625 + 4.3125 * 0.4 + 4.3125 + 2.25 - 7.56, 3);
     expect(base(r, 5)).toBeCloseTo(2 * (9.45 + 1.125) + 7.56, 3);
     expect(r.issues.find((i) => i.key === 'idle')?.parts).toEqual(['T']);
+    // ballast for the support that lifts: beside it on the ledger away from the outer standard, its weight
+    // over the share the support gets of it; put there the support holds and the section stands
+    expect(r.ballastPlan).toHaveLength(1);
+    const bp = r.ballastPlan[0];
+    expect(bp).toMatchObject({ part: 'UHV', x: 2.1, at: 2.5, why: 'uplift' });
+    expect(bp.kg).toBe(Math.ceil(((up.load - up.zul) / 0.9 / 9.81 / (1 - 0.4 / 2.5)) / 10) * 10);
+    const held = simpleCheck({ ...d, ballast: [{ id: 'B1', part: bp.part, x: bp.x, w: bp.w, kg: bp.kg }] }, { selfWeight: false });
+    expect(check(held, 'J3', 'uplift').eta).toBeLessThanOrEqual(1);
+    expect(held.stability.state).not.toBe('fails');
+    expect(held.ballastPlan).toEqual([]);
     // the diagonal the other way round (from the outer standard at the bottom): in compression
     d.parts.find((p) => p.id === 'DM')!.x = 5;
     d.parts.find((p) => p.id === 'DM')!.dir = -1;

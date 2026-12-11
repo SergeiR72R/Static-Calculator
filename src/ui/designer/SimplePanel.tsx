@@ -83,7 +83,7 @@ export function SimplePanel({ d, r, selected, onSelect }: { d: Design; r: Simple
         {st.suggest && st.state === 'fails' && (
           <p className="text-xs" data-testid="simple-suggest">
             {fmt.t('designer.simple.stability.suggestAnchor', { z: fmt.q(st.suggest.anchorZ, 'length', 2), F: fmt.q(st.suggest.anchorF, 'force', 2) })}
-            {st.suggest.ballastKg !== undefined && ' ' + fmt.t('designer.simple.stability.suggestBallast', { kg: fmt.num(st.suggest.ballastKg, 0), x: fmt.q(st.suggest.ballastX ?? 0, 'length', 2) })}
+            {st.suggest.ballastKg !== undefined && !r.ballastPlan.length && ' ' + fmt.t('designer.simple.stability.suggestBallast', { kg: fmt.num(st.suggest.ballastKg, 0), x: fmt.q(st.suggest.ballastX ?? 0, 'length', 2) })}
           </p>
         )}
         {worstTip && worstTip.over > 1e-6 && (

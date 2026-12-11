@@ -1899,7 +1899,8 @@
         "diagonal": "Diagonal (strut)",
         "tube": "Tube with couplers",
         "girder": "Lattice girder ULS Flex",
-        "anchor": "Anchor"
+        "anchor": "Anchor",
+        "uplift": "Support: uplift"
       },
       "note": {
         "ledgerQ": "line load, zul q — Tabellenbuch p. 24–26",
@@ -1914,7 +1915,13 @@
         "coupler": "tension, V = {V}; coupler of class B — Tabellenbuch p. 13",
         "tubeCompression": "compression, V = {V}; tube with couplers — Tabellenbuch p. 13–14",
         "girder": "span {span}: q = {q}, single loads {F} — PERI PI 550, Tabellenbuch p. 54–63",
-        "anchor": "by the resistance given for the anchor"
+        "anchor": "by the resistance given for the anchor",
+        "braceTension": "tension; the braced bay takes the couple of the strut: H = {H}, its standards ± {dV} — Tabellenbuch, p. 30–33",
+        "braceCompression": "compression; the braced bay takes the couple of the strut: H = {H}, its standards ± {dV} — Tabellenbuch, p. 30–33",
+        "braceCoupler": "tension; the bracing tube takes H = {H}; coupler class B — Tabellenbuch, p. 13",
+        "braceTube": "compression; the bracing tube takes H = {H} — Tabellenbuch, p. 13–14",
+        "uplift": "the couple of the braced bay lifts the support (γ = 1.5); the permanent load on it holds it (γ = 0.9)",
+        "upliftKg": "the couple of the braced bay lifts the support (γ = 1.5) more than the permanent load on it holds (γ = 0.9): ballast of {kg} kg on this standard or an anchor is needed"
       },
       "stability": {
         "title": "Overturning, ballast, anchors",
@@ -1932,19 +1939,21 @@
       },
       "thrust": "{part}: the strut puts a couple of horizontal forces ± {H} on the standard at the levels {zTop} and {zBottom}.",
       "thrustHeld": "The anchors {anchors} take them.",
-      "thrustFree": "Anchors or diagonals of the bay are needed at these levels: not checked by the simple calculation.",
+      "thrustFree": "Anchors at both levels or a diagonal in the bay on the other side of the standard are needed: without them the couple is not taken.",
       "issue": {
         "unsupported": "A ledger without a standard at an end: its load goes nowhere",
         "hanging": "A standard hangs without a diagonal or tube: not covered by the simple calculation",
         "noTable": "No permissible load in the tables: not checked",
         "continuous": "A girder on three or more supports: the PERI table is for two end supports",
         "cycle": "Parts carry each other in a circle",
-        "horizontal": "A horizontal load is counted in the overturning only"
+        "horizontal": "A horizontal load is counted in the overturning only",
+        "idle": "Diagonals and tubes without a force in the simple check (bracing; no wind here)"
       },
       "bases": "Supports (characteristic loads)",
       "sum": "On the section in all: G = {G}, Q = {Q}.",
       "limits": "Not included: wind and the notional horizontal load, bending of the standards and the rosette nodes, deflections, second order, sliding. The frame is taken as braced by diagonals or anchors (a standard buckles between the ledger levels), all working decks are loaded at once. Load and permissible load are characteristic (γ_F = 1.5 is in the tables).",
-      "outdoor": "The section is outdoors: wind is not included here — check a free-standing scaffold with the full calculation."
+      "outdoor": "The section is outdoors: wind is not included here — check a free-standing scaffold with the full calculation.",
+      "thrustBraced": "The braced bay with the diagonal {brace} takes them: the standards {on} and {other} get ± {dV}."
     }
   },
   "tent": {

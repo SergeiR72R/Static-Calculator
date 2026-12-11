@@ -1899,7 +1899,8 @@
         "diagonal": "Diagonale (Strebe)",
         "tube": "Rohr mit Kupplungen",
         "girder": "Gitterträger ULS Flex",
-        "anchor": "Anker"
+        "anchor": "Anker",
+        "uplift": "Auflager: Abheben"
       },
       "note": {
         "ledgerQ": "Streckenlast, zul q — Tabellenbuch S. 24–26",
@@ -1914,7 +1915,13 @@
         "coupler": "Zug, V = {V}; Kupplung Klasse B — Tabellenbuch S. 13",
         "tubeCompression": "Druck, V = {V}; Rohr mit Kupplungen — Tabellenbuch S. 13–14",
         "girder": "Spannweite {span}: q = {q}, Einzellasten {F} — PERI PI 550, Tabellenbuch S. 54–63",
-        "anchor": "nach der angegebenen Tragfähigkeit des Ankers"
+        "anchor": "nach der angegebenen Tragfähigkeit des Ankers",
+        "braceTension": "Zug; das ausgesteifte Feld nimmt das Kräftepaar der Strebe auf: H = {H}, seine Stiele ± {dV} — Tabellenbuch, S. 30–33",
+        "braceCompression": "Druck; das ausgesteifte Feld nimmt das Kräftepaar der Strebe auf: H = {H}, seine Stiele ± {dV} — Tabellenbuch, S. 30–33",
+        "braceCoupler": "Zug; das Aussteifungsrohr nimmt H = {H} auf; Kupplung Klasse B — Tabellenbuch, S. 13",
+        "braceTube": "Druck; das Aussteifungsrohr nimmt H = {H} auf — Tabellenbuch, S. 13–14",
+        "uplift": "das Kräftepaar des ausgesteiften Feldes hebt das Auflager an (γ = 1,5); die ständige Last darauf hält es (γ = 0,9)",
+        "upliftKg": "das Kräftepaar des ausgesteiften Feldes hebt das Auflager (γ = 1,5) stärker an, als die ständige Last es hält (γ = 0,9): Ballast {kg} kg an diesem Stiel oder ein Anker nötig"
       },
       "stability": {
         "title": "Kippen, Ballast, Anker",
@@ -1932,19 +1939,21 @@
       },
       "thrust": "{part}: die Strebe gibt ein Paar waagrechter Kräfte ± {H} in den Höhen {zTop} und {zBottom} an den Stiel ab.",
       "thrustHeld": "Die Anker {anchors} nehmen sie auf.",
-      "thrustFree": "In diesen Höhen sind Anker oder Diagonalen im Feld nötig: mit der einfachen Berechnung nicht geprüft.",
+      "thrustFree": "Anker in beiden Höhen oder eine Diagonale im Feld auf der anderen Seite des Stiels sind nötig: ohne sie ist das Kräftepaar nicht aufgenommen.",
       "issue": {
         "unsupported": "Riegel ohne Stiel an einem Ende: seine Last wird nicht abgetragen",
         "hanging": "Ein Stiel hängt ohne Diagonale oder Rohr: mit der einfachen Berechnung nicht erfasst",
         "noTable": "Keine zulässige Last in den Tabellen: nicht geprüft",
         "continuous": "Träger auf drei oder mehr Stützen: die PERI-Tabelle gilt für zwei Endauflager",
         "cycle": "Bauteile tragen sich gegenseitig im Kreis",
-        "horizontal": "Eine waagrechte Last geht nur in das Kippen ein"
+        "horizontal": "Eine waagrechte Last geht nur in das Kippen ein",
+        "idle": "Diagonalen und Rohre ohne Kraft in der einfachen Berechnung (Aussteifung; hier kein Wind)"
       },
       "bases": "Stützen (charakteristische Lasten)",
       "sum": "Auf dem Schnitt insgesamt: G = {G}, Q = {Q}.",
       "limits": "Nicht erfasst: Wind und die Ersatzhorizontallast, Biegung der Stiele und die Rosettenknoten, Durchbiegungen, Theorie II. Ordnung, Gleiten. Der Rahmen gilt als durch Diagonalen oder Anker ausgesteift (ein Stiel knickt zwischen den Riegelebenen), alle Arbeitsbeläge sind gleichzeitig belastet. Last und zulässige Last sind charakteristisch (γ_F = 1,5 steckt in den Tabellen).",
-      "outdoor": "Der Schnitt steht im Freien: Wind ist hier nicht erfasst — ein frei stehendes Gerüst mit der vollständigen Berechnung prüfen."
+      "outdoor": "Der Schnitt steht im Freien: Wind ist hier nicht erfasst — ein frei stehendes Gerüst mit der vollständigen Berechnung prüfen.",
+      "thrustBraced": "Das ausgesteifte Feld mit der Diagonale {brace} nimmt sie auf: die Stiele {on} und {other} erhalten ± {dV}."
     }
   },
   "tent": {

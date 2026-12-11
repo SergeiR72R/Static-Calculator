@@ -11,7 +11,7 @@
  * the levels of their ledgers.
  */
 import { findFlexConfig, standardBuckling } from '../core/latticePeri';
-import { COUPLER, JACK_CHECK, UBK_HEAD, bracketZul, coupledTubeZul, ledgerZul, ubkData } from '../scaffold/upflex';
+import { COUPLER, JACK_CHECK, UBK_HEAD, bracketZul, coupledTubeZul, ledgerZul, ubkData, ublData } from '../scaffold/upflex';
 import { GRAVITY, BALLAST_STEP, anchorAngle, cat, connectors, deckLoad, deckSpan, ends, flexGirders, seats, standards, type Design, type Placed } from './design';
 import { FLEX_H } from './catalog';
 
@@ -39,7 +39,7 @@ const add = (a: GQ, b: GQ, f = 1) => {
 };
 const sum = (a: GQ) => a.G + a.Q;
 
-export type SimpleCheckKind = 'ledger' | 'ledgerEnd' | 'bracket' | 'standard' | 'base' | 'jack' | 'diagonal' | 'tube' | 'girder' | 'anchor';
+export type SimpleCheckKind = 'ledger' | 'ledgerEnd' | 'bracket' | 'standard' | 'base' | 'jack' | 'diagonal' | 'tube' | 'girder' | 'anchor' | 'uplift';
 
 /** a part against its permissible load */
 export interface SimpleCheck {
@@ -98,6 +98,9 @@ export interface SimpleThrust {
   anchors: string[];
   /** both levels are anchored */
   held: boolean;
+  /** not anchored: the braced bay beside the standard that takes the couple — its diagonal, the
+   * standard on its other side and the vertical force pair ± dV on the two standards (characteristic) */
+  brace?: { part: string; other: string; dV: number };
 }
 
 export interface SimpleBase {
@@ -382,6 +385,71 @@ export function simpleCheck(d: Design, opt: SimpleOptions = {}): SimpleResult {
     carriers.push(car);
   }
 
+  // ---- braced bays: the couple of a hanging truss (± H in its two levels) is the moment of its load
+  // about the standard it hangs on. Without anchors a bay beside that standard with a diagonal carries
+  // it: the diagonal takes H, the two standards of the bay a vertical pair ± M / b (the lever rule).
+  interface Brace {
+    car: Carrier;
+    diag: Carrier['diags'][number];
+    part: Placed;
+    /** column parts at its ends: on the standard of the truss, on the other one */
+    onF: string;
+    onN: string;
+    /** the vertical pair per newton carried by the hanging diagonal */
+    f: number;
+    /** the diagonal per newton of H, its sign */
+    n: number;
+    tension: boolean;
+  }
+  const carried = new Set(carriers.flatMap((c) => c.diags.map((g) => g.part.id)));
+  /** a diagonal, ledger diagonal or tube: its ends at the axes of the standards (the column part there) */
+  const braceEnds = (p: Placed): { x: number; z: number; v?: Vert }[] | undefined => {
+    const c = cat(p);
+    let pts: [number, number][];
+    if (!c) return undefined;
+    if (c.kind === 'diagonal' || c.kind === 'tube') {
+      const [xa, za, xb, zb] = ends(p);
+      pts = [[xa, za], [xb, zb]];
+    } else if (c.kind === 'ubl') {
+      const lo = (p.dir ?? 1) > 0 ? p.x : p.x + c.L;
+      pts = [[lo, p.z], [(p.dir ?? 1) > 0 ? p.x + c.L : p.x, p.z + (c.H ?? 2)]];
+    } else return undefined;
+    return pts.map(([x, z]) => ({ x, z, v: c.kind === 'tube' ? verts.find((w) => w.rosettes.length && near(w.x, x, 0.06) && z >= w.z0 - 0.011 && z <= w.z1 + 0.011) : vertAt(x, z) }));
+  };
+  const braces: Brace[] = [];
+  for (const car of carriers)
+    for (const g of car.diags) {
+      const F = vert.get(g.far)!;
+      const colF = new Set(stack(foot(F).id).map((v) => v.id));
+      const colH = new Set(stack(car.h).map((v) => v.id));
+      const side = Math.sign(vert.get(car.h)!.x - F.x);
+      const [zTop, zBottom] = [Math.max(g.zFar, g.zNear), Math.min(g.zFar, g.zNear)];
+      let best: Brace | undefined;
+      let bestB = Infinity;
+      for (const p of d.parts) {
+        if (p.id === g.part.id || carried.has(p.id)) continue;
+        const e = braceEnds(p);
+        if (!e || !e[0].v || !e[1].v) continue;
+        const i = colF.has(e[0].v.id) ? 0 : colF.has(e[1].v.id) ? 1 : -1;
+        if (i < 0) continue;
+        const [ef, en] = [e[i], e[1 - i]];
+        const N = en.v!;
+        if (colF.has(N.id) || colH.has(N.id) || hanging(N) || Math.sign(N.x - F.x) !== -side) continue;
+        const rise = Math.abs(ef.z - en.z);
+        if (rise < 0.3 || Math.max(ef.z, en.z) < zBottom - 0.3 || Math.min(ef.z, en.z) > zTop + 0.3) continue;
+        const b = Math.abs(N.x - F.x);
+        if (b >= bestB || b < 0.2) continue;
+        const k = cat(p).kind;
+        // between the heads beside the standards (UBK), between its ends on the ledgers (UBL), the tube
+        const [xa, za, xb, zb] = ends(p);
+        const run = Math.max(Math.abs(xb - xa) - (k === 'diagonal' ? 2 * UBK_HEAD.ex : 0), 0.01);
+        const len = Math.hypot(run, Math.abs(zb - za));
+        bestB = b;
+        best = { car, diag: g, part: p, onF: ef.v!.id, onN: N.id === en.v!.id ? en.v!.id : N.id, f: (g.lever * (zTop - zBottom)) / b, n: len / run, tension: ef.z > en.z };
+      }
+      if (best) braces.push(best);
+    }
+
   // ---- the loads
   const into = new Map<string, GQ>();
   const prims: { x: number; G: number; Q: number }[] = [];
@@ -466,6 +534,10 @@ export function simpleCheck(d: Design, opt: SimpleOptions = {}): SimpleResult {
     }
   }
 
+  /** a hanging truss with anchors in both its levels (they take its couple) */
+  const anchorsAt = (z: number) => d.anchors.filter((a) => vert.has(a.part) && anchorAngle(d, a) % 180 === 0 && Math.abs(a.z - z) <= 0.3).map((a) => a.id);
+  const anchoredBoth = (g: Carrier['diags'][number]) => anchorsAt(g.zFar).length > 0 && anchorsAt(g.zNear).length > 0;
+
   /** the whole takedown for a weight of the ballast without one */
   const run = (kgFree: number) => {
     const ball = ballast(kgFree).filter((q) => q.kg > 0);
@@ -486,6 +558,12 @@ export function simpleCheck(d: Design, opt: SimpleOptions = {}): SimpleResult {
       for (const u of above.get(id) ?? []) add(N, vLoad(u));
       for (const b of beams) b.sup.forEach((s, k) => s.v === id && add(N, bLoad(b).R[k]));
       for (const c of carriers) for (const g of c.diags) if (g.far === id) add(N, vLoad(c.h), 1 / c.diags.length);
+      // the vertical pair of a braced bay (not taken by anchors)
+      for (const br of braces) {
+        if (br.onF !== id && br.onN !== id) continue;
+        if (anchoredBoth(br.diag)) continue;
+        add(N, vLoad(br.car.h), ((br.onF === id ? 1 : -1) * br.f) / br.car.diags.length);
+      }
       busy.delete(id);
       vMemo.set(id, N);
       return N;
@@ -682,6 +760,7 @@ export function simpleCheck(d: Design, opt: SimpleOptions = {}): SimpleResult {
     for (const a of d.anchors) if (col.some((c) => c.id === a.part)) zs.push(a.z);
     for (const c of carriers) if (col.some((q) => q.id === c.h)) for (const g of c.diags) zs.push(g.zNear);
     for (const c of carriers) for (const g of c.diags) if (col.some((q) => q.id === g.far)) zs.push(g.zFar);
+    for (const br of braces) for (const e of braceEnds(br.part) ?? []) if (e.v && col.some((q) => q.id === e.v!.id)) zs.push(e.z);
     return [...new Set(zs.map(r3))].sort((a, b) => a - b);
   };
   for (const v of verts) {
@@ -706,6 +785,7 @@ export function simpleCheck(d: Design, opt: SimpleOptions = {}): SimpleResult {
   // hanging columns: their diagonals and tubes, the horizontal forces of the truss
   const thrusts: SimpleThrust[] = [];
   const thrustF = new Map<string, number>();
+  const braceN = new Map<string, { br: Brace; N: number; V: number }>();
   for (const c of carriers) {
     const V = sum(vLoad(c.h));
     for (const g of c.diags) {
@@ -727,15 +807,56 @@ export function simpleCheck(d: Design, opt: SimpleOptions = {}): SimpleResult {
       // the couple of the two levels carries the moment of the load about the standard
       const H = Vi * g.lever;
       const [zTop, zBottom] = [Math.max(g.zFar, g.zNear), Math.min(g.zFar, g.zNear)];
-      const at = (z: number) => horizontalAnchors.filter((a) => Math.abs(a.z - z) <= 0.3).map((a) => a.id);
-      const [top, bottom] = [at(zTop), at(zBottom)];
-      const held = top.length > 0 && bottom.length > 0;
-      thrusts.push({ part: g.part.id, on: g.far, zTop, zBottom, H, anchors: [...new Set([...top, ...bottom])], held });
+      const [top, bottom] = [anchorsAt(zTop), anchorsAt(zBottom)];
+      const anchored = top.length > 0 && bottom.length > 0;
+      const br = anchored ? undefined : braces.find((q) => q.diag === g);
+      if (br) {
+        const prev = braceN.get(br.part.id);
+        braceN.set(br.part.id, { br, N: (prev?.N ?? 0) + H * br.n, V: (prev?.V ?? 0) + Vi * br.f });
+      }
+      const held = anchored || !!br;
+      thrusts.push({ part: g.part.id, on: g.far, zTop, zBottom, H, anchors: [...new Set([...top, ...bottom])], held, ...(br ? { brace: { part: br.part.id, other: br.onN, dV: Vi * br.f } } : {}) });
       // anchored in both levels: the anchors take the forces of the truss (and with them its moment)
-      if (held) for (const ids of [top, bottom]) for (const id of ids) thrustF.set(id, (thrustF.get(id) ?? 0) + (SIMPLE_GAMMA * H) / ids.length);
+      if (anchored) for (const ids of [top, bottom]) for (const id of ids) thrustF.set(id, (thrustF.get(id) ?? 0) + (SIMPLE_GAMMA * H) / ids.length);
     }
   }
   for (const [id, F] of thrustF) anchorF.set(id, Math.max(anchorF.get(id) ?? 0, F));
+  // the diagonals of the braced bays: H along the diagonal
+  for (const { br, N, V } of braceN.values()) {
+    const p = br.part;
+    const pc = cat(p);
+    const params = { H: N / br.n, dV: V };
+    const note = br.tension ? 'braceTension' : 'braceCompression';
+    if (pc.kind === 'diagonal') {
+      const data = ubkData(pc.L, pc.H ?? 2, rosette6(vert.get(br.onF)!.p) || rosette6(vert.get(br.onN)!.p), { ubk2: /UBK-2/i.test(pc.name) });
+      const zul = (br.tension ? data.nT : data.nC) / SIMPLE_GAMMA;
+      put({ part: p.id, check: 'diagonal', sym: 'N', load: N, zul, eta: N / zul, note, params });
+    } else if (pc.kind === 'ubl') {
+      const [xa, za, xb, zb] = ends(p);
+      const data = ublData(pc.L, pc.H ?? 2, true, Math.hypot(xb - xa, zb - za));
+      const zul = (br.tension ? data.nT : data.nC) / SIMPLE_GAMMA;
+      put({ part: p.id, check: 'diagonal', sym: 'N', load: N, zul, eta: N / zul, note, params });
+    } else {
+      const [xa, za, xb, zb] = ends(p);
+      const zul = br.tension ? COUPLER_ZUL : Math.min(COUPLER_ZUL, coupledTubeZul(Math.hypot(xb - xa, zb - za)));
+      put({ part: p.id, check: 'tube', sym: 'N', load: N, zul, eta: N / zul, note: br.tension ? 'braceCoupler' : 'braceTube', params });
+    }
+  }
+  // supports a braced bay lifts: the pair (γ = 1.5) against the permanent load on them (γ = 0.9)
+  for (const v of grounded) {
+    const col = new Set(stack(v.id).map((q) => q.id));
+    const lift = gq();
+    for (const br of braces) if (col.has(br.onN) && !anchoredBoth(br.diag)) add(lift, vLoad(br.car.h), br.f / br.car.diags.length);
+    if (lift.G + lift.Q <= 1e-6) continue;
+    const own = vLoad(v.id).G + lift.G;
+    const over = SIMPLE_GAMMA * (lift.G + lift.Q);
+    const hold = TIP_GAMMA.hold * Math.max(own, 0);
+    const kgNeed = over > hold ? Math.ceil((over - hold) / (TIP_GAMMA.hold * GRAVITY) / BALLAST_STEP - 1e-9) * BALLAST_STEP : 0;
+    checks.push({ part: v.id, check: 'uplift', sym: 'V', load: over, zul: hold, eta: over / Math.max(hold, 1), note: kgNeed > 0 ? 'upliftKg' : 'uplift', ...(kgNeed > 0 ? { params: { kg: kgNeed } } : {}) });
+  }
+  // diagonals and tubes the simple check gives no force (bracing: no wind here)
+  const idle = d.parts.filter((p) => ['diagonal', 'ubl', 'tube'].includes(kindOf(p) ?? '') && !carried.has(p.id) && !braceN.has(p.id)).map((p) => p.id);
+  if (idle.length) issue('idle', ...idle);
   for (const a of d.anchors) {
     const F = anchorF.get(a.id);
     if (F && a.limit) put({ part: a.id, check: 'anchor', sym: 'F', load: F / SIMPLE_GAMMA, zul: a.limit / SIMPLE_GAMMA, eta: F / a.limit, note: 'anchor' });

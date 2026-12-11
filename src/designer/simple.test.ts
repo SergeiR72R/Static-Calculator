@@ -310,4 +310,69 @@ describe('designer: the simple check with the tables of PERI', () => {
     expect(h.issues).toContainEqual({ key: 'horizontal', parts: [std.id] });
     h.stability.tips.forEach((q, i) => expect(q.over - before[i]).toBeCloseTo(1.5 * 1000 * 6.32, 3));
   });
+
+  it('a bay hanging on a strut beside a braced bay: the braced bay takes its couple (checked by hand)', () => {
+    const deck = (width: number, work: boolean, cls = 3, sides?: 1) => ({ width, width2: width, work, cls, ...(sides ? { sides } : {}) });
+    // as drawn by a user: UHV-2 250 with a standard on a spigot, a braced bay of 2.5 m (UBK-2 250/200),
+    // a bay of 2.0 m (class 6) hanging on a UBK-2 200/200 outside of it
+    const d: Design = {
+      name: '',
+      parts: [
+        { id: 'J1', article: '100411', x: 0, z: 0, ext: 0.2 }, { id: 'B1', article: '100014', x: 0, z: 0.2 },
+        { id: 'J3', article: '100411', x: 2.5, z: 0, ext: 0.2 }, { id: 'B3', article: '100014', x: 2.5, z: 0.2 }, { id: 'S3', article: '132234', x: 2.5, z: 0.44 },
+        { id: 'J4', article: '100411', x: 5, z: 0, ext: 0.2 }, { id: 'B4', article: '100014', x: 5, z: 0.2 }, { id: 'S4', article: '132234', x: 5, z: 0.44 },
+        { id: 'SP', article: '130681', x: 1, z: 0.32 }, { id: 'S2', article: '132234', x: 1, z: 0.44 },
+        { id: 'S5', article: '132229', x: 7, z: 0.94 },
+        { id: 'UHV', article: '137030', x: 0, z: 0.32, deck: deck(3, true) },
+        { id: 'LTL', article: '132010', x: 1, z: 2.32, deck: deck(2.5, true) },
+        { id: 'LTM', article: '132025', x: 2.5, z: 2.32, deck: deck(3, false) },
+        { id: 'LBM', article: '132025', x: 2.5, z: 0.32, deck: deck(3, false) },
+        { id: 'LTR', article: '132016', x: 5, z: 2.32, deck: deck(3, true, 6, 1) },
+        { id: 'DM', article: '133454', x: 2.5, z: 0.32, dir: 1 },
+        { id: 'DR', article: '133445', x: 5, z: 0.32, dir: 1 },
+        { id: 'T', article: '026415', x: 1, z: 0.5, x2: 2.5, z2: 2.2 },
+      ],
+      anchors: [],
+      ballast: [],
+      loads: [],
+      settings: { loadClass: 3, g: 300, field: 2.5, outdoor: false, qMax: 0, secured: true },
+    };
+    const r = simpleCheck(d, { selfWeight: false });
+    const kN = (id: string, kind: string) => check(r, id, kind).load / 1e3;
+    // ledger of the hanging bay: (6.0 + 0.3) · 1.5 = 9.45 kN/m of 3.49 kN/m
+    expect(check(r, 'LTR', 'ledger').eta).toBeCloseTo(9.45 / 3.49, 6);
+    // UHV-2 250: q = 2.3 · 3.0 = 6.9 kN/m; the standard on it 4.31 kN at 1.0 m: as mid-span 4.31 · 0.96
+    expect(check(r, 'UHV', 'ledger').eta).toBeCloseTo(6.9 / 8.53 + (4.3125 * 0.96) / 9.33, 4);
+    // the post of the hanging bay: V = 9.45 kN; the strut between its heads (run 2.0 − 2 · 0.083) in compression
+    const sin = 2 / Math.hypot(2 - 0.166, 2);
+    expect(kN('DR', 'diagonal')).toBeCloseTo(9.45 / sin, 3);
+    // the couple H = 9.45 kN at 2.32 / 0.32 m: the braced bay takes it — its UBK-2 250/200 in tension
+    // H · l / run (between the heads), the standards ± M / b = 9.45 · 2.0 / 2.5 = 7.56 kN
+    const t = r.thrusts.find((q) => q.part === 'DR')!;
+    expect(t.held).toBe(true);
+    expect(t.brace).toMatchObject({ part: 'DM', other: 'B3' });
+    expect(t.brace!.dV / 1e3).toBeCloseTo(7.56, 6);
+    expect(check(r, 'DM', 'diagonal').note).toBe('braceTension');
+    expect(kN('DM', 'diagonal')).toBeCloseTo((9.45 * Math.hypot(2.5 - 0.166, 2)) / (2.5 - 0.166), 3);
+    // the outer standard: 9.45 + 1.125 + the pair 7.56 above, + 9.45 + 1.125 of the bottom level below
+    expect(kN('S4', 'standard')).toBeCloseTo(9.45 + 1.125 + 7.56, 3);
+    expect(kN('B4', 'base')).toBeCloseTo(9.45 + 1.125 + 7.56 + 9.45 + 1.125, 3);
+    // the inner standard is lifted: 1.5 · 7.56 against 0.9 · G on it
+    const up = check(r, 'J3', 'uplift');
+    expect(up.load / 1e3).toBeCloseTo(1.5 * 7.56, 3);
+    expect(up.eta).toBeGreaterThan(1);
+    expect(up.note).toBe('upliftKg');
+    // the supports keep their sum, the tube carries nothing here
+    expect(base(r, 0) + base(r, 2.5) + base(r, 5)).toBeCloseTo(r.sumG / 1e3 + r.sumQ / 1e3, 6);
+    // by hand: inner 8.625 + 4.3125 · 0.4 + 4.3125 + 2 · 1.125 − 7.56, outer 2 · (9.45 + 1.125) + 7.56
+    expect(base(r, 2.5)).toBeCloseTo(8.625 + 4.3125 * 0.4 + 4.3125 + 2.25 - 7.56, 3);
+    expect(base(r, 5)).toBeCloseTo(2 * (9.45 + 1.125) + 7.56, 3);
+    expect(r.issues.find((i) => i.key === 'idle')?.parts).toEqual(['T']);
+    // the diagonal the other way round (from the outer standard at the bottom): in compression
+    d.parts.find((p) => p.id === 'DM')!.x = 5;
+    d.parts.find((p) => p.id === 'DM')!.dir = -1;
+    const m = simpleCheck(d, { selfWeight: false });
+    expect(check(m, 'DM', 'diagonal').note).toBe('braceCompression');
+    expect(m.thrusts[0].brace).toMatchObject({ part: 'DM', other: 'S3' });
+  });
 });

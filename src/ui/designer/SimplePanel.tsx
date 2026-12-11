@@ -16,7 +16,7 @@ const BADGE = { none: '#64748b', fail: '#dc2626', warn: '#d97706', ok: '#16a34a'
 
 /** unit of the compared quantity and of the numbers of a note */
 const SYM: Record<SimpleCheck['sym'], Quantity> = { q: 'lineLoad', N: 'force', F: 'force', V: 'force', M: 'moment' };
-const PARAM: Record<string, Quantity> = { L: 'length', Lcr: 'length', span: 'length', q: 'lineLoad', F: 'force', zulF: 'force', V: 'force' };
+const PARAM: Record<string, Quantity> = { L: 'length', Lcr: 'length', span: 'length', q: 'lineLoad', F: 'force', zulF: 'force', V: 'force', H: 'force', dV: 'force' };
 
 function note(fmt: Fmt, c: SimpleCheck): string {
   const p: Record<string, string> = {};
@@ -27,7 +27,7 @@ function note(fmt: Fmt, c: SimpleCheck): string {
 /** what the simple check says of the section: do the parts carry their loads, does it overturn */
 export function simpleVerdict(r: SimpleResult): 'none' | 'ok' | 'warn' | 'fail' {
   if (r.maxEta > 1 || r.stability.state === 'fails' || r.stability.gmin === null) return 'fail';
-  if (r.issues.some((i) => i.key !== 'horizontal') || r.thrusts.some((t) => !t.held)) return 'warn';
+  if (r.issues.some((i) => i.key !== 'horizontal' && i.key !== 'idle') || r.thrusts.some((t) => !t.held)) return 'warn';
   return r.checks.length ? 'ok' : 'none';
 }
 
@@ -103,7 +103,11 @@ export function SimplePanel({ d, r, selected, onSelect }: { d: Design; r: Simple
           <p key={t.part} className={cx('mt-1 text-xs', !t.held && 'text-amber-700 dark:text-amber-300')} data-testid={`simple-thrust-${t.part}`}>
             <button type="button" className="text-start" onClick={() => pick(t.part)}>
               {fmt.t('designer.simple.thrust', { part: name(t.part), H: fmt.q(t.H, 'force', 2), zTop: fmt.q(t.zTop, 'length', 2), zBottom: fmt.q(t.zBottom, 'length', 2) })}{' '}
-              {t.held ? fmt.t('designer.simple.thrustHeld', { anchors: t.anchors.join(', ') }) : fmt.t('designer.simple.thrustFree')}
+              {t.brace
+                ? fmt.t('designer.simple.thrustBraced', { brace: name(t.brace.part), on: name(t.on), other: name(t.brace.other), dV: fmt.q(t.brace.dV, 'force', 2) })
+                : t.held
+                  ? fmt.t('designer.simple.thrustHeld', { anchors: t.anchors.join(', ') })
+                  : fmt.t('designer.simple.thrustFree')}
             </button>
           </p>
         ))}
